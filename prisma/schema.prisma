@@ -1,0 +1,1055 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// CMS / news articles (emp admin + main public site).
+model articles {
+  id               BigInt    @id @default(autoincrement())
+  tenant_id        BigInt
+  title            String    @db.VarChar(500)
+  slug             String    @db.VarChar(500)
+  content          String
+  excerpt          String?
+  featured_image   String?
+  category         String?   @db.VarChar(255)
+  tags             String[]  @default([]) @db.VarChar(255)
+  keywords         String[]  @default([]) @db.VarChar(255)
+  meta_title       String?   @db.VarChar(500)
+  meta_description String?
+  status           String    @default("draft") @db.VarChar(20)
+  author_name      String    @db.VarChar(255)
+  author_email     String?   @db.VarChar(255)
+  published_at     DateTime? @db.Timestamptz(6)
+  created_at       DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime? @default(now()) @db.Timestamptz(6)
+  tenants          tenants   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([tenant_id, slug], map: "articles_tenant_slug_unique")
+  @@index([tenant_id], map: "idx_articles_tenant_id")
+  @@index([status, published_at(sort: Desc)], map: "idx_articles_status_published_at")
+  @@index([created_at(sort: Desc)], map: "idx_articles_created_at")
+}
+
+model categories {
+  id         BigInt    @id @default(autoincrement())
+  tenant_id  BigInt
+  name       String    @db.VarChar(255)
+  created_at DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at DateTime? @default(now()) @db.Timestamptz(6)
+  tenants    tenants   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([tenant_id, name], map: "categories_tenant_name_unique")
+  @@index([created_at], map: "idx_categories_created_at")
+  @@index([name], map: "idx_categories_name")
+  @@index([tenant_id], map: "idx_categories_tenant_id")
+}
+
+/// Customers (live table; cut over from companies).
+model customers {
+  id                               BigInt              @id @default(autoincrement())
+  tenant_id                        BigInt
+  legacy_mongo_id                  String?             @unique(map: "customers_legacy_mongo_id_unique") @db.VarChar(24)
+  customer_name                    String              @db.VarChar(255)
+  tier_id                          BigInt?
+  sales_rep_id                     BigInt?
+  assigned_estimator_id            BigInt?
+  notes                            String?
+  on_hold                          Boolean?            @default(false)
+  live_pricing                     Boolean             @default(false)
+  terms                            String?             @db.VarChar(20)
+  credit_application_provided_date DateTime?           @db.Timestamptz(6)
+  qb_customer_id                   String?             @db.VarChar(255)
+  qb_sync_enabled                  Boolean?            @default(false)
+  qb_last_sync_at                  DateTime?           @db.Timestamptz(6)
+  created_at                       DateTime?           @default(now()) @db.Timestamptz(6)
+  updated_at                       DateTime?           @default(now()) @db.Timestamptz(6)
+  customer_contacts                customer_contacts[]
+  customer_locations               customer_locations[]
+  customer_documents               customer_documents[]
+  customer_billing_addresses       customer_billing_addresses[]
+  estimates                        estimates[]
+  tenants                          tenants             @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  tier                             tiers?              @relation(fields: [tier_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  sales_rep                        users?              @relation("CustomerSalesRep", fields: [sales_rep_id], references: [id], onUpdate: NoAction)
+  assigned_estimator               users?              @relation("CustomerAssignedEstimator", fields: [assigned_estimator_id], references: [id], onUpdate: NoAction)
+
+  @@unique([tenant_id, customer_name], map: "customers_tenant_name_unique")
+  @@unique([tenant_id, qb_customer_id], map: "customers_tenant_qb_customer_unique")
+  @@index([assigned_estimator_id], map: "idx_customers_assigned_estimator")
+  @@index([customer_name], map: "idx_customers_name")
+  @@index([qb_customer_id], map: "idx_customers_qb_customer")
+  @@index([sales_rep_id], map: "idx_customers_sales_rep")
+  @@index([tier_id], map: "idx_customers_tier_id")
+  @@index([tenant_id], map: "idx_customers_tenant")
+}
+
+/// Customer contacts (live table; cut over from company_contacts).
+model customer_contacts {
+  id                          BigInt     @id @default(autoincrement())
+  customer_id                 BigInt
+  tenant_id                   BigInt
+  legacy_mongo_id             String?    @unique(map: "customer_contacts_legacy_mongo_id_unique") @db.VarChar(24)
+  first_name                  String     @db.VarChar(255)
+  last_name                   String     @db.VarChar(255)
+  email                       String?    @db.VarChar(255)
+  phone                       String?    @db.VarChar(50)
+  position                    String?    @db.VarChar(255)
+  is_primary                  Boolean?   @default(false)
+  password_hash               String?    @db.VarChar(255)
+  password_reset_token        String?    @db.VarChar(64)
+  password_reset_token_expiry DateTime?  @db.Timestamptz(6)
+  failed_login_attempts       Int?       @default(0)
+  account_locked              Boolean?   @default(false)
+  locked_until                DateTime?  @db.Timestamptz(6)
+  last_failed_login_attempt   DateTime?  @db.Timestamptz(6)
+  has_portal_access           Boolean?   @default(false)
+  can_purchase                Boolean?   @default(false)
+  created_at                  DateTime?  @default(now()) @db.Timestamptz(6)
+  updated_at                  DateTime?  @default(now()) @db.Timestamptz(6)
+  customers                   customers  @relation(fields: [customer_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  estimates                   estimates[]
+  feedback                    feedback[]
+  tenants                     tenants    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([password_reset_token], map: "idx_customer_contacts_password_reset_token")
+  @@index([customer_id], map: "idx_customer_contacts_customer")
+  @@index([email], map: "idx_customer_contacts_email")
+  @@index([has_portal_access], map: "idx_customer_contacts_portal_access")
+  @@index([is_primary], map: "idx_customer_contacts_is_primary")
+  @@index([tenant_id, customer_id], map: "idx_customer_contacts_tenant_customer")
+  @@index([tenant_id], map: "idx_customer_contacts_tenant")
+}
+
+/// Customer locations (live table; cut over from company_locations).
+model customer_locations {
+  id              BigInt     @id @default(autoincrement())
+  customer_id     BigInt
+  legacy_mongo_id String?    @unique(map: "customer_locations_legacy_mongo_id_unique") @db.VarChar(24)
+  street          String     @db.VarChar(255)
+  city            String     @db.VarChar(100)
+  state           String     @db.VarChar(50)
+  zip_code        String     @db.VarChar(20)
+  country         String?    @default("USA") @db.VarChar(100)
+  is_primary      Boolean?   @default(false)
+  created_at      DateTime?  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime?  @default(now()) @db.Timestamptz(6)
+  customers       customers  @relation(fields: [customer_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([customer_id, is_primary], map: "idx_customer_locations_customer_primary")
+  @@index([customer_id], map: "idx_customer_locations_customer")
+}
+
+/// Customer documents (live table; cut over from company_documents).
+model customer_documents {
+  id              BigInt     @id @default(autoincrement())
+  customer_id     BigInt
+  legacy_mongo_id String?    @unique(map: "customer_documents_legacy_mongo_id_unique") @db.VarChar(24)
+  document_type   String     @db.VarChar(100)
+  s3_key          String
+  s3_url          String
+  upload_date     DateTime?  @default(now()) @db.Timestamptz(6)
+  expiration_date DateTime?  @db.Timestamptz(6)
+  created_at      DateTime?  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime?  @default(now()) @db.Timestamptz(6)
+  customers       customers  @relation(fields: [customer_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([customer_id, document_type], map: "customer_documents_customer_type_unique")
+  @@index([customer_id], map: "idx_customer_documents_customer")
+  @@index([expiration_date], map: "idx_customer_documents_expiration")
+}
+
+/// Customer billing addresses (live table; cut over from company_billing_addresses).
+model customer_billing_addresses {
+  id              BigInt     @id @default(autoincrement())
+  customer_id     BigInt
+  legacy_mongo_id String?    @unique(map: "customer_billing_addresses_legacy_mongo_id_unique") @db.VarChar(24)
+  street          String     @db.VarChar(255)
+  city            String     @db.VarChar(100)
+  state           String     @db.VarChar(50)
+  zip_code        String     @db.VarChar(20)
+  country         String?    @default("USA") @db.VarChar(100)
+  source          String?    @default("local") @db.VarChar(50)
+  created_at      DateTime?  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime?  @default(now()) @db.Timestamptz(6)
+  customers       customers  @relation(fields: [customer_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([customer_id], map: "customer_billing_addresses_customer_unique")
+}
+
+/// Fabrication: multiple rows per (group, component_type) allowed; item_sequence 0,1,2 = 1st, 2nd, 3rd item. quantity_ratio multiplies segment quantity.
+model door_frame_group_components {
+  id                   BigInt              @id @default(autoincrement())
+  door_frame_group_id  BigInt
+  component_type       String              @db.VarChar(80)
+  item_id              BigInt?
+  item_sequence        Int                 @default(0)
+  quantity_ratio       Decimal             @default(1) @db.Decimal(10, 4)
+  sort_order           Int                 @default(0)
+  created_at           DateTime?           @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime?           @default(now()) @db.Timestamptz(6)
+  door_frame_groups    door_frame_groups   @relation(fields: [door_frame_group_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  items                items?              @relation(fields: [item_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@unique([door_frame_group_id, component_type, item_sequence], map: "door_frame_group_components_group_type_seq_unique")
+  @@index([door_frame_group_id], map: "idx_door_frame_group_components_group_id")
+  @@index([item_id], map: "idx_door_frame_group_components_item_id")
+}
+
+/// Fabrication: door frame groups (bifold/sliding frame). No mongo_id; description/is_active in metadata if needed.
+model door_frame_groups {
+  id          BigInt    @id @default(autoincrement())
+  tenant_id   BigInt?
+  system_name String   @db.VarChar(255)
+  door_type   String   @db.VarChar(50)
+  list_order  Int      @default(0)
+  metadata    Json?    @default("{}")
+  created_at  DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime? @default(now()) @db.Timestamptz(6)
+  tenants     tenants? @relation(fields: [tenant_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  door_frame_group_components door_frame_group_components[]
+
+  @@index([tenant_id], map: "idx_door_frame_groups_tenant_id")
+  @@index([system_name], map: "idx_door_frame_groups_system_name")
+}
+
+/// Fabrication: option_sequence groups rows into one selectable option; item_sequence = 1st, 2nd, 3rd item within that option. quantity_ratio multiplies segment quantity.
+model door_system_group_components {
+  id                   BigInt               @id @default(autoincrement())
+  door_system_group_id BigInt
+  component_type       String               @db.VarChar(80)
+  item_id              BigInt?
+  option_sequence     Int                  @default(0)
+  item_sequence       Int                  @default(0)
+  quantity_ratio       Decimal              @default(1) @db.Decimal(10, 4)
+  sort_order           Int                  @default(0)
+  option_label         String?             @db.VarChar(255)
+  /// Fabrication-only fields (e.g. rail list $); see `DOOR_SYSTEM_GROUP_COMPONENT_FABRICATION_METADATA_KEYS` in swad-fabrication-shared.
+  metadata             Json                 @default("{}")
+  created_at           DateTime?            @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime?            @default(now()) @db.Timestamptz(6)
+  door_system_groups   door_system_groups   @relation(fields: [door_system_group_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  items                items?              @relation(fields: [item_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@unique([door_system_group_id, component_type, option_sequence, item_sequence], map: "door_system_group_components_option_item_unique")
+  @@index([door_system_group_id], map: "idx_door_system_group_components_group_id")
+  @@index([item_id], map: "idx_door_system_group_components_item_id")
+}
+
+/// Fabrication: door system groups (door leaf components). No mongo_id; description/is_active in metadata if needed.
+model door_system_groups {
+  id          BigInt    @id @default(autoincrement())
+  tenant_id   BigInt?
+  system_name String   @db.VarChar(255)
+  door_type   String   @db.VarChar(50)
+  list_order  Int      @default(0)
+  metadata    Json?    @default("{}")
+  created_at  DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime? @default(now()) @db.Timestamptz(6)
+  tenants     tenants? @relation(fields: [tenant_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  door_system_group_components door_system_group_components[]
+  group_detail_values         group_detail_values[]
+
+  @@index([tenant_id], map: "idx_door_system_groups_tenant_id")
+  @@index([system_name], map: "idx_door_system_groups_system_name")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model estimate_history {
+  id                     BigInt    @id @default(autoincrement())
+  tenant_id              BigInt
+  estimate_id            BigInt
+  action                 String    @db.VarChar(100)
+  changes                Json      @default("[]")
+  user_id                BigInt?
+  customer_contact_id     String?   @db.VarChar(24)
+  timestamp              DateTime? @default(now()) @db.Timestamptz(6)
+  is_active              Boolean?  @default(true)
+  created_at             DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at             DateTime? @default(now()) @db.Timestamptz(6)
+  estimates              estimates @relation(fields: [estimate_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  tenants                tenants   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                  users?    @relation("EstimateHistoryModifiedByUser", fields: [user_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([action], map: "idx_estimate_history_action")
+  @@index([estimate_id], map: "idx_estimate_history_estimate_id")
+  @@index([is_active], map: "idx_estimate_history_is_active")
+  @@index([user_id], map: "idx_estimate_history_user_id")
+  @@index([tenant_id, estimate_id, is_active], map: "idx_estimate_history_tenant_estimate_active")
+  @@index([tenant_id], map: "idx_estimate_history_tenant_id")
+  @@index([tenant_id, timestamp(sort: Desc)], map: "idx_estimate_history_tenant_timestamp")
+  @@index([timestamp(sort: Desc)], map: "idx_estimate_history_timestamp")
+}
+
+model estimate_id_mapping {
+  old_mongodb_id  String    @id @db.VarChar(24)
+  new_estimate_id BigInt
+  migration_batch String?   @db.VarChar(50)
+  migrated_at     DateTime? @default(now()) @db.Timestamptz(6)
+  estimates       estimates @relation(fields: [new_estimate_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([migration_batch], map: "idx_estimate_mapping_batch")
+  @@index([new_estimate_id], map: "idx_estimate_mapping_new_id")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model estimate_items {
+  id                 BigInt            @id @default(autoincrement())
+  estimate_id        BigInt
+  item_variant_id    BigInt?
+  product_name       String            @db.VarChar(255)
+  sku                String?           @db.VarChar(255)
+  part_number        String?           @db.VarChar(255)
+  price              Decimal           @default(0) @db.Decimal(15, 2)
+  quantity           Decimal           @default(1) @db.Decimal(15, 8)
+  quantity_uom       String            @default("lf") @db.VarChar(10)
+  raw_lf                     Decimal?          @db.Decimal(15, 8)
+  billable_lf                Decimal?          @db.Decimal(15, 3)
+  lf_piece_count             Decimal           @default(1) @db.Decimal(15, 3)
+  lf_length_per_piece_inches Decimal?          @db.Decimal(15, 8)
+  variant_color              String?           @db.VarChar(100)
+  is_special_order           Boolean?          @default(false)
+  consumption_only           Boolean           @default(false)
+  product_instance_id        String?           @db.VarChar(255)
+  created_at                 DateTime?         @default(now()) @db.Timestamptz(6)
+  updated_at                 DateTime?         @default(now()) @db.Timestamptz(6)
+  estimates                  estimates         @relation(fields: [estimate_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  item_variants              item_variants?    @relation(fields: [item_variant_id], references: [id], onUpdate: NoAction)
+
+  @@index([created_at(sort: Desc)], map: "idx_estimate_items_created_at")
+  @@index([estimate_id], map: "idx_estimate_items_estimate_id")
+  /// Portal / APIs: list items per estimate ordered by `created_at` (covers `WHERE estimate_id = ? ORDER BY created_at ASC`).
+  @@index([estimate_id, created_at(sort: Asc)], map: "idx_estimate_items_estimate_created_at")
+  @@index([estimate_id, product_instance_id], map: "idx_estimate_items_estimate_product_instance")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// DB check `estimates_status_check`: status in (draft, submitted, in progress, review, approved, rejected, canceled, complete).
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model estimates {
+  id                          BigInt                    @id @default(autoincrement())
+  tenant_id                   BigInt
+  document_number             String                    @db.VarChar(40)
+  customer_id                 BigInt?
+  customer_contact_id         BigInt?
+  customer_id_mongo            String?                   @db.VarChar(24)
+  contact_id_mongo            String?                   @db.VarChar(24)
+  assigned_estimator_id       String?                   @db.VarChar(24)
+  submitted_by_user_id        BigInt?
+  status                      String                    @default("draft") @db.VarChar(50)
+  allocation_status           String?                   @db.VarChar(50)
+  billing_status              String?                   @db.VarChar(50)
+  total                       Decimal                   @default(0) @db.Decimal(12, 2)
+  is_sales_order                      Boolean?                  @default(false)
+  project_name                String?                   @db.VarChar(255)
+  po_number                   String?                   @db.VarChar(100)
+  completion_deadline         DateTime?                 @db.Timestamptz(6)
+  production_date_ranges      Json                      @default("[]")
+  bill_to                     Json?
+  ship_to                     Json?
+  estimate_signature          String?
+  estimate_signature_name     String?                   @db.VarChar(255)
+  estimate_signature_role     String?                   @db.VarChar(255)
+  approved_at                 DateTime?                 @db.Timestamptz(6)
+  estimate_pdf                String?                   @db.VarChar(500)
+  estimate_last_sent_at       DateTime?                 @db.Timestamptz(6)
+  qb_estimate_id              String?                   @db.VarChar(100)
+  qb_doc_number               String?                   @db.VarChar(100)
+  qb_synced_at                DateTime?                 @db.Timestamptz(6)
+  labor_hours                 Json?                     @default("[]")
+  is_active                   Boolean?                  @default(true)
+  created_at                  DateTime?                 @default(now()) @db.Timestamptz(6)
+  updated_at                  DateTime?                 @default(now()) @db.Timestamptz(6)
+  last_modified_at            DateTime?                 @db.Timestamptz(6)
+  allocation_id               BigInt?
+  estimate_history            estimate_history[]
+  estimate_id_mapping         estimate_id_mapping[]
+  estimate_items              estimate_items[]
+  estimate_documents          estimate_documents[]
+  customers                   customers?                @relation(fields: [customer_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  customer_contacts           customer_contacts?        @relation(fields: [customer_contact_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  tenants                     tenants                   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  submitted_by_user           users?                    @relation("SubmittedByEstimates", fields: [submitted_by_user_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  product_cut_list            product_cut_list[]
+  manufacturing_products      manufacturing_products[]
+
+  @@index([customer_contact_id], map: "idx_estimates_customer_contact_id")
+  @@index([customer_id], map: "idx_estimates_customer_id")
+  @@index([customer_id_mongo], map: "idx_estimates_customer_id_mongo")
+  @@index([submitted_by_user_id], map: "idx_estimates_submitted_by_user_id")
+  @@index([created_at(sort: Desc)], map: "idx_estimates_created_at")
+  @@index([is_sales_order], map: "idx_estimates_is_sales_order")
+  @@index([status], map: "idx_estimates_status")
+  @@index([tenant_id], map: "idx_estimates_tenant_id")
+  @@index([tenant_id, is_sales_order], map: "idx_estimates_tenant_is_sales_order")
+  @@index([tenant_id, status], map: "idx_estimates_tenant_status")
+  @@index([updated_at(sort: Desc)], map: "idx_estimates_updated_at")
+  @@unique([tenant_id, document_number], map: "estimates_tenant_document_number_unique")
+}
+
+/// Estimate attachment files (S3). visibility: external (customer-visible) | internal (emp only).
+model estimate_documents {
+  id             BigInt    @id @default(autoincrement())
+  tenant_id      BigInt
+  estimate_id    BigInt
+  visibility     String    @db.VarChar(20)
+  name           String    @db.VarChar(500)
+  s3_key         String    @db.VarChar(1000)
+  s3_url         String    @db.VarChar(1500)
+  created_by_id  BigInt?
+  updated_by_id  BigInt?
+  is_active      Boolean?  @default(true)
+  created_at     DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime? @default(now()) @db.Timestamptz(6)
+  estimates      estimates @relation(fields: [estimate_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  tenants        tenants   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  created_by     users?    @relation("EstimateDocumentsCreatedBy", fields: [created_by_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  updated_by     users?    @relation("EstimateDocumentsUpdatedBy", fields: [updated_by_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([created_by_id], map: "idx_estimate_documents_created_by_id")
+  @@index([estimate_id], map: "idx_estimate_documents_estimate_id")
+  @@index([estimate_id, is_active], map: "idx_estimate_documents_estimate_active")
+  @@index([tenant_id], map: "idx_estimate_documents_tenant_id")
+  @@index([tenant_id, estimate_id], map: "idx_estimate_documents_tenant_estimate")
+  @@index([visibility], map: "idx_estimate_documents_visibility")
+  @@unique([s3_key], map: "idx_estimate_documents_s3_key")
+}
+
+/// Fabrication: central component type registry (code, context, form_key, cad_component_type, takeoff_key, group_detail_id). Seed in create-fabrication-tables.sql.
+model fabrication_component_types {
+  id                           BigInt   @id @default(autoincrement())
+  code                         String   @db.VarChar(80)
+  display_name                 String   @db.VarChar(255)
+  context                      String   @db.VarChar(30)
+  form_key                     String?  @db.VarChar(120)
+  cad_component_type           String   @db.VarChar(80)
+  takeoff_key                  String?  @db.VarChar(80)
+  group_detail_id              BigInt?
+  sort_order                   Int      @default(0)
+  is_active                    Boolean  @default(true)
+  metadata                     Json?    @default("{}")
+  created_at                   DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at                   DateTime? @default(now()) @db.Timestamptz(6)
+  group_details                group_details? @relation(fields: [group_detail_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  frame_system_group_components frame_system_group_components[]
+
+  @@unique([code, context], map: "fabrication_component_types_code_context_unique")
+  @@index([context], map: "idx_fabrication_component_types_context")
+  @@index([is_active], map: "idx_fabrication_component_types_active")
+  @@index([group_detail_id], map: "idx_fabrication_component_types_group_detail_id")
+}
+
+/// Portal customer feedback submissions.
+model feedback {
+  id                    BigInt             @id @default(autoincrement())
+  tenant_id             BigInt
+  customer_contact_id   BigInt?
+  customer_contact_name String             @db.VarChar(255)
+  message               String
+  created_at            DateTime?          @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime?          @default(now()) @db.Timestamptz(6)
+  tenants               tenants            @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  customer_contacts     customer_contacts? @relation(fields: [customer_contact_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([tenant_id], map: "idx_feedback_tenant_id")
+  @@index([created_at(sort: Desc)], map: "idx_feedback_created_at")
+  @@index([customer_contact_id], map: "idx_feedback_customer_contact_id")
+}
+
+/// Fabrication: multiple rows per (group, component_type) allowed; item_sequence 0,1,2 = 1st, 2nd, 3rd item. quantity_ratio multiplies segment quantity (e.g. 2 caps per 1 extrusion).
+model frame_system_group_components {
+  id                 BigInt                        @id @default(autoincrement())
+  system_group_id    BigInt
+  component_type_id  BigInt
+  item_id            BigInt?
+  item_sequence      Int                           @default(0)
+  quantity_ratio     Decimal                       @default(1) @db.Decimal(10, 4)
+  sort_order         Int                           @default(0)
+  created_at         DateTime?                     @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime?                     @default(now()) @db.Timestamptz(6)
+  system_groups      system_groups                 @relation(fields: [system_group_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  fabrication_component_types fabrication_component_types @relation(fields: [component_type_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  items              items?                       @relation(fields: [item_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@unique([system_group_id, component_type_id, item_sequence], map: "frame_system_group_components_group_type_seq_unique")
+  @@index([system_group_id], map: "idx_frame_system_group_components_system_group_id")
+  @@index([item_id], map: "idx_frame_system_group_components_item_id")
+  @@index([component_type_id], map: "idx_frame_system_group_components_component_type_id")
+}
+
+/// Fabrication: per-group component_details (multiple items per detail for parts takeoff). Exactly one of system_group_id or door_system_group_id set.
+model group_detail_values {
+  id                   BigInt   @id @default(autoincrement())
+  group_detail_id      BigInt
+  system_group_id      BigInt?
+  door_system_group_id BigInt?
+  component_details    Json     @default("[]")
+  /// Optional image URL for public shop system-detail cards (per group + detail slot).
+  shop_image_url       String?
+  /// When false, swad-app-main ignores this row for storefront detail cards (fabrication data unchanged).
+  show_on_shop         Boolean  @default(true)
+  sort_order           Int      @default(0)
+  created_at           DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime? @default(now()) @db.Timestamptz(6)
+  group_details        group_details   @relation(fields: [group_detail_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  system_groups        system_groups?  @relation(fields: [system_group_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  door_system_groups   door_system_groups? @relation(fields: [door_system_group_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([group_detail_id], map: "idx_group_detail_values_group_detail_id")
+  @@index([system_group_id], map: "idx_group_detail_values_system_group_id")
+  @@index([door_system_group_id], map: "idx_group_detail_values_door_system_group_id")
+}
+
+/// Fabrication: unified registry of detail keys (frame + door). fabrication_component_types.group_detail_id links here.
+model group_details {
+  id                 BigInt   @id @default(autoincrement())
+  detail_key         String   @db.VarChar(80)
+  context            String   @db.VarChar(30)
+  sort_order         Int      @default(0)
+  created_at         DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime? @default(now()) @db.Timestamptz(6)
+  fabrication_component_types fabrication_component_types[]
+  group_detail_values group_detail_values[]
+
+  @@unique([detail_key, context], map: "group_details_detail_key_context_unique")
+  @@index([context], map: "idx_group_details_context")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model inventory_locations {
+  id                                                                                   BigInt                                  @id @default(autoincrement())
+  tenant_id                                                                            BigInt
+  name                                                                                 String                                  @db.VarChar(255)
+  location_type                                                                        String?                                 @default("warehouse") @db.VarChar(50)
+  show_online                                                                          Boolean?                                @default(false)
+  online_display_name                                                                  String?                                 @db.VarChar(255)
+  sort_order                                                                           Int?                                    @default(0)
+  created_at                                                                           DateTime?                               @default(now()) @db.Timestamptz(6)
+  updated_at                                                                           DateTime?                               @default(now()) @db.Timestamptz(6)
+  parent_location_id                                                                   BigInt?
+  location_path                                                                        String?
+  depth                                                                                Int?                                    @default(0)
+  capacity_type                                                                        String?                                 @db.VarChar(50)
+  max_capacity                                                                         Decimal?                                @db.Decimal(15, 2)
+  capacity_unit                                                                        String?                                 @db.VarChar(50)
+  inventory_locations                                                                  inventory_locations?                    @relation("inventory_locationsToinventory_locations", fields: [parent_location_id], references: [id], onUpdate: NoAction)
+  other_inventory_locations                                                            inventory_locations[]                   @relation("inventory_locationsToinventory_locations")
+  tenants                                                                              tenants                                 @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([tenant_id, name], map: "inventory_locations_tenant_name_unique")
+  @@index([depth], map: "idx_inventory_locations_depth")
+  @@index([name], map: "idx_inventory_locations_name")
+  @@index([tenant_id, sort_order], map: "idx_inventory_locations_sort_order")
+  @@index([tenant_id], map: "idx_inventory_locations_tenant_id")
+  @@index([location_type], map: "idx_inventory_locations_type")
+}
+
+/// Item variants table (replaces product_variants). Parent `item_id` is optional grouping.
+model item_variants {
+  id                            BigInt    @id @default(autoincrement())
+  tenant_id                     BigInt
+  /// Optional parent group (`items`). Null = ungrouped SKU.
+  item_id                       BigInt?
+  product_type                  String    @db.VarChar(50)
+  /// When true, this variant is the standard offering for its product_type within the tenant/catalog context.
+  product_type_standard         Boolean   @default(false)
+  /// Other item_variant ids that may be substituted for this variant when necessary.
+  alternate_variant_ids         BigInt[]  @default([])
+  name                          String    @db.VarChar(255)
+  /// Optional shop URL slug for ungrouped (or single-SKU) variants. Unique per tenant when set.
+  slug                          String?   @db.VarChar(255)
+  /// Unique per tenant when non-empty (partial unique index in DB).
+  sku                           String?   @db.VarChar(255)
+  barcode                       String    @db.VarChar(255)
+  attributes                    Json      @default("{}")
+  /// Denormalized from attributes->>'color'. Source of truth is attributes; API keeps in sync on update. DB may have default; not in schema to avoid invalid DEFAULT on push.
+  color                         String?   @db.VarChar(100)
+  /// Denormalized from attributes->>'size'. Source of truth is attributes; API keeps in sync on update. DB may have default; not in schema to avoid invalid DEFAULT on push.
+  size                          String?   @db.VarChar(100)
+  part_num                      String?   @db.VarChar(255)
+  manufacturer                  String?   @db.VarChar(255)
+  cost                          Decimal   @db.Decimal(15, 2)
+  price                         Decimal   @db.Decimal(15, 2)
+  special_price                 Decimal?  @db.Decimal(15, 2)
+  width                         Decimal?  @db.Decimal(10, 4)
+  height                        Decimal?  @db.Decimal(10, 4)
+  depth                         Decimal?  @db.Decimal(10, 4)
+  stock_length                  Decimal?  @db.Decimal(10, 2)
+  /// Sales UOM: sold by lineal foot. Source of truth on the variant.
+  sold_by_lineal_foot           Boolean?  @default(false)
+  image                         String?
+  sales_description             String?
+  purchase_description          String?
+  is_active                     Boolean?  @default(true)
+  is_special_order              Boolean?  @default(false)
+  /// When false, variant is job-order / catalog-only. Source of truth on the variant.
+  is_stocked                    Boolean?  @default(true)
+  /// When true, PO lines for this variant are charges (tariff, freight), not receivable stock.
+  is_charge                     Boolean   @default(false)
+  /// When is_charge: tariff, shipping, tax, or fee (maps to purchase_order_items.line_type).
+  charge_kind                   String?   @db.VarChar(20)
+  /// Fabrication inventory mode: controlled | kit | floor.
+  fabrication_tracking_class    String    @default("controlled") @db.VarChar(20)
+  min_drop_length               Decimal?  @db.Decimal(10, 2)
+  max_waste_length              Decimal?  @db.Decimal(10, 2)
+  special_order_description     String?
+  special_offer                 Boolean?  @default(false)
+  special_offer_description     String?
+  show_online                   Boolean?  @default(false)
+  tax_group_id                  String?   @db.VarChar(255)
+  qbo_sync_status               String?  @default("pending") @db.VarChar(50)
+  qbo_synced_at                 DateTime? @db.Timestamptz(6)
+  qbo_item_id                   String?   @db.VarChar(255)
+  is_batch_tracked              Boolean?  @default(false)
+  default_lineal_feet_per_batch Decimal?  @db.Decimal(15, 3)
+  default_batch_weight_unit     String?  @default("lbs") @db.VarChar(20)
+  /// Default EOQ for this variant; inventory records can override per location.
+  economic_order_quantity       Decimal?  @db.Decimal(15, 3)
+  /// Suggested margin percent (e.g. 33 for 33%); used for suggested margin price from cost layers.
+  suggested_margin_percent      Decimal?  @db.Decimal(5, 2)
+  /// Estimate margin percent (e.g. 40 for 40%); used for estimates/pricing.
+  estimate_margin_percent      Decimal?  @db.Decimal(5, 2)
+  /// Special margin percent (e.g. 25 for 25%); used for special pricing.
+  special_margin_percent       Decimal?  @db.Decimal(5, 2)
+  created_at                    DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at                    DateTime? @default(now()) @db.Timestamptz(6)
+  items                         items?    @relation(fields: [item_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  tenants                       tenants   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  estimate_items                estimate_items[]
+  order_items                   order_items[]
+
+  @@index([barcode], map: "idx_item_variants_barcode")
+  @@index([item_id], map: "idx_item_variants_item_id")
+  @@index([product_type], map: "idx_item_variants_product_type")
+  @@index([tenant_id], map: "idx_item_variants_tenant_id")
+  @@index([tenant_id, item_id], map: "idx_item_variants_tenant_item")
+  @@index([tenant_id, fabrication_tracking_class], map: "idx_item_variants_fabrication_tracking_class")
+  @@index([tenant_id, is_charge], map: "idx_item_variants_is_charge")
+  @@unique([tenant_id, slug], map: "item_variants_tenant_slug_unique")
+  @@unique([tenant_id, barcode], map: "item_variants_tenant_barcode_unique")
+}
+
+/// Items table (replaces products). Same structure; data migrated from products.
+model items {
+  id                BigInt             @id @default(autoincrement())
+  tenant_id         BigInt
+  name              String             @db.VarChar(255)
+  /// Optional short label for fabrication forms (e.g. door component options). When set, used instead of name in UI.
+  form_display_name String?            @db.VarChar(255)
+  description       String?
+  slug              String             @db.VarChar(255)
+  product_type      String             @db.VarChar(50)
+  category_ids      String[]           @db.VarChar(255)
+  pdf_ref           String?
+  frame_system      String?            @db.VarChar(100)
+  sold_by_lineal_foot Boolean?         @default(false)
+  created_at        DateTime?          @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime?          @default(now()) @db.Timestamptz(6)
+  item_variants                 item_variants[]
+  frame_system_group_components frame_system_group_components[]
+  door_system_group_components  door_system_group_components[]
+  door_frame_group_components   door_frame_group_components[]
+  order_items                   order_items[]
+  tenants                       tenants            @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([tenant_id, slug], map: "items_tenant_slug_unique")
+  @@index([category_ids], map: "idx_items_category_ids", type: Gin)
+  @@index([created_at], map: "idx_items_created_at")
+  @@index([product_type], map: "idx_items_product_type")
+  @@index([slug], map: "idx_items_slug")
+  @@index([tenant_id], map: "idx_items_tenant_id")
+  @@index([tenant_id, product_type], map: "idx_items_tenant_type")
+}
+
+model order_items {
+  id                       Int               @id @default(autoincrement())
+  order_id                 Int
+  product_name             String            @db.VarChar(255)
+  item_id                  BigInt?
+  item_variant_id          BigInt?
+  qb_item_id               String?           @db.VarChar(100)
+  price                    Decimal           @db.Decimal(15, 6)
+  /// Optional unit cost for tracks_inventory=false variants (not sell price).
+  manual_unit_cost         Decimal?          @db.Decimal(15, 4)
+  /// Optional sales/invoice description override (often from variant.sales_description).
+  line_description         String?
+  quantity                 Decimal           @db.Decimal(15, 8)
+  quantity_uom             String            @default("lf") @db.VarChar(10)
+  raw_lf                     Decimal?          @db.Decimal(15, 8)
+  billable_lf                Decimal?          @db.Decimal(15, 3)
+  lf_piece_count             Decimal           @default(1) @db.Decimal(15, 3)
+  lf_length_per_piece_inches Decimal?          @db.Decimal(15, 8)
+  image                      String?
+  variant_color              String?           @db.VarChar(100)
+  variant_color_code         String?           @db.VarChar(50)
+  variant_sku              String?           @db.VarChar(100)
+  variant_is_special_order Boolean?          @default(false)
+  created_at               DateTime?         @default(now()) @db.Timestamptz(6)
+  fulfillment_status       String?           @default("pending") @db.VarChar(50)
+  quantity_allocated       Decimal?          @default(0) @db.Decimal(12, 2)
+  quantity_picked          Decimal?          @default(0) @db.Decimal(12, 2)
+  quantity_packed          Decimal?          @default(0) @db.Decimal(12, 2)
+  quantity_shipped         Decimal?          @default(0) @db.Decimal(12, 2)
+  quantity_remaining       Decimal?          @db.Decimal(12, 2)
+  updated_at               DateTime?         @default(now()) @db.Timestamptz(6)
+  orders                   orders            @relation(fields: [order_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  items                    items?            @relation(fields: [item_id], references: [id], onUpdate: NoAction)
+  item_variants            item_variants?    @relation(fields: [item_variant_id], references: [id], onUpdate: NoAction)
+
+  @@index([order_id], map: "idx_order_items_order_id")
+  @@index([item_id], map: "idx_order_items_product_id")
+  @@index([item_variant_id], map: "idx_order_items_variant_id")
+}
+
+model orders {
+  id                   Int           @id @default(autoincrement())
+  tenant_id            BigInt
+  document_number      String        @db.VarChar(40)
+  customer_id           String?       @db.VarChar(255)
+  customer_contact_id   String?       @db.VarChar(255)
+  status               String        @default("pending") @db.VarChar(50)
+  bill_to_name         String?       @db.VarChar(255)
+  bill_to_address      String?
+  bill_to_city         String?       @db.VarChar(100)
+  bill_to_state        String?       @db.VarChar(50)
+  bill_to_zip          String?       @db.VarChar(20)
+  ship_to_name         String?       @db.VarChar(255)
+  ship_to_address      String?
+  ship_to_city         String?       @db.VarChar(100)
+  ship_to_state        String?       @db.VarChar(50)
+  ship_to_zip          String?       @db.VarChar(20)
+  total                Decimal       @db.Decimal(12, 2)
+  terms                String?       @db.VarChar(100)
+  project_name         String?       @db.VarChar(255)
+  po_number            String?       @db.VarChar(100)
+  payment_status       String?       @default("pending") @db.VarChar(50)
+  payment_method       String?       @db.VarChar(50)
+  is_active            Boolean?      @default(true)
+  created_at           DateTime?     @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime?     @default(now()) @db.Timestamptz(6)
+  ship_to_country      String?       @db.VarChar(100)
+  notes                String?
+  expected_pickup_date DateTime?     @db.Timestamptz(6)
+  created_by           String?       @db.VarChar(255)
+  order_items          order_items[]
+  tenants              tenants       @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([customer_id], map: "idx_orders_customer_id")
+  @@index([created_at(sort: Desc)], map: "idx_orders_created_at")
+  @@index([created_by], map: "idx_orders_created_by")
+  @@index([is_active], map: "idx_orders_is_active")
+  @@index([status], map: "idx_orders_status")
+  @@index([tenant_id], map: "idx_orders_tenant_id")
+  @@unique([tenant_id, document_number], map: "orders_tenant_document_number_unique")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model product_cut_list {
+  id                      BigInt                    @id @default(autoincrement())
+  tenant_id               BigInt
+  estimate_id             BigInt
+  instance_id             String                    @db.VarChar(255)
+  system_group_id         String                    @db.VarChar(255)
+  system_name             String                    @db.VarChar(255)
+  frame_parts             Json                      @default("{}")
+  door_parts              Json?
+  manual_parts            Json?
+  total_parts             Int                       @default(0)
+  total_length            Decimal                   @default(0) @db.Decimal(15, 4)
+  panel_grid              Json                      @default("{\"rows\": 1, \"panels\": 1, \"totalPanels\": 1}")
+  form_dimensions         Json                      @default("{}")
+  is_sales_order                  Boolean?                  @default(false)
+  calculated_at           DateTime?                 @default(now()) @db.Timestamptz(6)
+  created_at              DateTime?                 @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime?                 @default(now()) @db.Timestamptz(6)
+  /// Last saved cut optimizer output for this instance (LF scale, per-key LF drop prefs, cut results). Stale when inputsHash != hash(frame_parts, door_parts, form_dimensions).
+  cut_optimization_snapshot Json?
+  /// Same UUID stamped on every product_cut_list row saved in one Cut Optimizer "Save cut plan" batch (tenant-wide).
+  cut_plan_save_group_id    String?                   @db.Uuid
+  estimates               estimates                 @relation(fields: [estimate_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  tenants                 tenants                   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([estimate_id, instance_id], map: "product_cut_list_estimate_instance_unique")
+  @@index([calculated_at(sort: Desc)], map: "idx_product_cut_list_calculated_at")
+  @@index([estimate_id], map: "idx_product_cut_list_estimate_id")
+  @@index([instance_id], map: "idx_product_cut_list_instance_id")
+  @@index([is_sales_order], map: "idx_product_cut_list_is_sales_order")
+  @@index([system_group_id], map: "idx_product_cut_list_system_group_id")
+  @@index([tenant_id, estimate_id], map: "idx_product_cut_list_tenant_estimate")
+  @@index([tenant_id, cut_plan_save_group_id], map: "idx_product_cut_list_tenant_cut_plan_group")
+  @@index([tenant_id], map: "idx_product_cut_list_tenant_id")
+  @@index([tenant_id, is_sales_order], map: "idx_product_cut_list_tenant_sales_order")
+}
+
+/// Manufacturing estimate line products (migrated from Mongo SimpleEstimateProduct).
+/// Form config lives in `details` jsonb (FabricationFormData + glassPanelSizes); pack money in `pricing`.
+model manufacturing_products {
+  id                            BigInt    @id @default(autoincrement())
+  tenant_id                     BigInt
+  estimate_id                   BigInt
+  instance_id                   String    @db.VarChar(255)
+  legacy_mongo_id               String?   @unique(map: "manufacturing_products_legacy_mongo_id_unique") @db.VarChar(24)
+  form_number                   Int?
+  product_id                    String    @db.VarChar(255)
+  product_name                  String    @db.VarChar(500)
+  details                       Json
+  /// Pack-varying money shape. SWAD: { labor, material, hardware, glass, taxable }.
+  pricing                       Json      @default("{}")
+  custom_drawing_url            String?   @db.Text
+  qr_code_url                   String?   @db.Text
+  qr_code_generated             Boolean   @default(false)
+  qr_code_generated_at          DateTime? @db.Timestamptz(6)
+  qr_code_generated_by          String?   @db.VarChar(255)
+  qr_code_scans                 Int       @default(0)
+  last_qr_code_scan             DateTime? @db.Timestamptz(6)
+  production_qr_code_url        String?   @db.Text
+  production_qr_code_generated  Boolean   @default(false)
+  production_qr_code_generated_at DateTime? @db.Timestamptz(6)
+  production_qr_code_generated_by String? @db.VarChar(255)
+  is_active                     Boolean?  @default(true)
+  deactivated_at                DateTime? @db.Timestamptz(6)
+  deactivated_by                String?   @db.VarChar(255)
+  created_at                    DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at                    DateTime? @default(now()) @db.Timestamptz(6)
+  estimates                     estimates @relation(fields: [estimate_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  tenants                       tenants   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([estimate_id, instance_id], map: "manufacturing_products_estimate_instance_unique")
+  @@index([tenant_id], map: "idx_manufacturing_products_tenant_id")
+  @@index([estimate_id], map: "idx_manufacturing_products_estimate_id")
+  @@index([instance_id], map: "idx_manufacturing_products_instance_id")
+  @@index([tenant_id, estimate_id], map: "idx_manufacturing_products_tenant_estimate")
+  @@index([tenant_id, is_active], map: "idx_manufacturing_products_tenant_active")
+  @@index([created_at(sort: Desc)], map: "idx_manufacturing_products_created_at")
+}
+
+/// QR code scan events for analytics. estimate_id/product_id are opaque strings (PG or Mongo ids).
+model qr_code_scans {
+  id               BigInt    @id @default(autoincrement())
+  tenant_id        BigInt
+  qr_code_id       String    @db.VarChar(512)
+  estimate_id      String    @db.VarChar(255)
+  product_id       String    @db.VarChar(255)
+  scanned_at       DateTime  @default(now()) @db.Timestamptz(6)
+  ip_address       String?   @db.VarChar(255)
+  user_agent       String?
+  referrer         String?
+  location_country String?   @db.VarChar(100)
+  location_region  String?   @db.VarChar(100)
+  location_city    String?   @db.VarChar(100)
+  device_type      String?   @db.VarChar(20)
+  is_authenticated Boolean   @default(false)
+  user_id          BigInt?
+  session_id       String?   @db.VarChar(255)
+  accessed_data    String[]  @default([]) @db.VarChar(255)
+  created_at       DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime? @default(now()) @db.Timestamptz(6)
+  tenants          tenants   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users            users?    @relation(fields: [user_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([tenant_id], map: "idx_qr_code_scans_tenant_id")
+  @@index([qr_code_id, scanned_at(sort: Desc)], map: "idx_qr_code_scans_qr_code_id_scanned_at")
+  @@index([estimate_id, scanned_at(sort: Desc)], map: "idx_qr_code_scans_estimate_id_scanned_at")
+  @@index([product_id, scanned_at(sort: Desc)], map: "idx_qr_code_scans_product_id_scanned_at")
+  @@index([scanned_at(sort: Desc)], map: "idx_qr_code_scans_scanned_at")
+  @@index([user_id], map: "idx_qr_code_scans_user_id")
+}
+
+/// Fabrication: system groups (storefront frame systems). No mongo_id; use system_name + tenant for idempotency.
+model system_groups {
+  id                BigInt                          @id @default(autoincrement())
+  tenant_id         BigInt?
+  system_name       String                          @db.VarChar(255)
+  face_thickness    Decimal                         @db.Decimal(10, 4)
+  frame_depth       Decimal                         @db.Decimal(10, 4)
+  list_order        Int                             @default(0)
+  is_subframe       Boolean                         @default(false)
+  image_url         String?
+  metadata          Json?                           @default("{}")
+  created_at        DateTime?                       @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime?                       @default(now()) @db.Timestamptz(6)
+  tenants           tenants?                        @relation(fields: [tenant_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  frame_system_group_components frame_system_group_components[]
+  group_detail_values          group_detail_values[]
+
+  @@index([tenant_id], map: "idx_system_groups_tenant_id")
+  @@index([system_name], map: "idx_system_groups_system_name")
+}
+
+model tenants {
+  id                       BigInt                     @id @default(autoincrement())
+  name                     String                     @unique(map: "tenants_name_unique") @db.VarChar(255)
+  manager                  String?                    @db.VarChar(255)
+  phone                    String?                    @db.VarChar(50)
+  email                    String                     @unique(map: "tenants_email_unique") @db.VarChar(255)
+  address                  String?
+  city                     String?                    @db.VarChar(100)
+  state                    String?                    @db.VarChar(50)
+  zip                      String?                    @db.VarChar(20)
+  is_active                Boolean?                   @default(true)
+  created_at               DateTime?                  @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime?                  @default(now()) @db.Timestamptz(6)
+  categories               categories[]
+  estimate_history         estimate_history[]
+  estimate_documents       estimate_documents[]
+  estimates                estimates[]
+  inventory_locations      inventory_locations[]
+  orders                   orders[]
+  product_cut_list         product_cut_list[]
+  manufacturing_products   manufacturing_products[]
+  item_variants            item_variants[]
+  items                    items[]
+  tiers                    tiers[]
+  users                    users[]
+  customers                customers[]
+  customer_contacts        customer_contacts[]
+  system_groups            system_groups[]
+  door_system_groups       door_system_groups[]
+  door_frame_groups        door_frame_groups[]
+  feedback                 feedback[]
+  articles                 articles[]
+  notification_event_roles notification_event_roles[]
+  qr_code_scans            qr_code_scans[]
+  tenant_document_sequences tenant_document_sequences[]
+  tenant_email_settings    tenant_email_settings?
+  tenant_features          tenant_features[]
+
+  @@index([created_at], map: "idx_tenants_created_at")
+  @@index([email], map: "idx_tenants_email")
+  @@index([name], map: "idx_tenants_name")
+}
+
+/// Module entitlements (owned/written by emp). Portal reads module.portal for login gating.
+model tenant_features {
+  id                 BigInt    @id @default(autoincrement())
+  tenant_id          BigInt
+  feature_key        String    @db.VarChar(80)
+  enabled            Boolean   @default(false)
+  config             Json?
+  entitlement_source String    @default("plan") @db.VarChar(20)
+  enabled_at         DateTime? @db.Timestamptz(6)
+  disabled_at        DateTime? @db.Timestamptz(6)
+  updated_by         String?   @db.VarChar(255)
+  created_at         DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime  @default(now()) @db.Timestamptz(6)
+  tenants            tenants   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([tenant_id, feature_key], map: "tenant_features_tenant_key_unique")
+  @@index([tenant_id], map: "idx_tenant_features_tenant_id")
+  @@index([feature_key], map: "idx_tenant_features_feature_key")
+}
+
+/// Per-tenant outbound email identity (shared with emp; From / Reply-To / brand).
+model tenant_email_settings {
+  tenant_id      BigInt   @id
+  from_email     String?  @db.VarChar(255)
+  from_name      String?  @db.VarChar(255)
+  reply_to_email String?  @db.VarChar(255)
+  brand_name     String?  @db.VarChar(255)
+  updated_by     String?  @db.VarChar(255)
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime @default(now()) @db.Timestamptz(6)
+  tenants        tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model tenant_document_sequences {
+  tenant_id  BigInt
+  kind       String   @db.VarChar(40)
+  next_value BigInt
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  tenants    tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([tenant_id, kind])
+}
+
+/// Customer pricing tiers (discounts). Tenant-scoped; replaces Mongo Tier.
+model tiers {
+  id                 BigInt     @id @default(autoincrement())
+  tenant_id          BigInt
+  name               String     @db.VarChar(255)
+  description        String
+  estimate_discount  Decimal    @default(0) @db.Decimal(5, 2)
+  product_discount   Decimal    @default(0) @db.Decimal(5, 2)
+  shipping_discount  Decimal    @default(0) @db.Decimal(5, 2)
+  is_active          Boolean?   @default(true)
+  created_at         DateTime?  @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime?  @default(now()) @db.Timestamptz(6)
+  tenants            tenants    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  customers          customers[]
+
+  @@unique([tenant_id, name], map: "tiers_tenant_name_unique")
+  @@index([tenant_id], map: "idx_tiers_tenant_id")
+  @@index([is_active], map: "idx_tiers_is_active")
+}
+
+model user_roles {
+  id          BigInt    @id @default(autoincrement())
+  name        String    @unique @db.VarChar(100)
+  description String
+  permissions String[]
+  is_active   Boolean?  @default(true)
+  created_at  DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime? @default(now()) @db.Timestamptz(6)
+  users       users[]
+  notification_event_roles notification_event_roles[]
+
+  @@index([name], map: "idx_user_roles_name")
+}
+
+/// Tenant routing: which emp roles receive a given notification event (e.g. portal_order_placed).
+model notification_event_roles {
+  id         BigInt     @id @default(autoincrement())
+  tenant_id  BigInt
+  event_key  String     @db.VarChar(100)
+  role_id    BigInt
+  created_at DateTime?  @default(now()) @db.Timestamptz(6)
+  updated_at DateTime?  @default(now()) @db.Timestamptz(6)
+  tenants    tenants    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user_roles user_roles @relation(fields: [role_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([tenant_id, event_key, role_id], map: "notification_event_roles_tenant_event_role_unique")
+  @@index([tenant_id, event_key], map: "idx_notification_event_roles_tenant_event")
+  @@index([role_id], map: "idx_notification_event_roles_role_id")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model users {
+  id                        BigInt     @id @default(autoincrement())
+  tenant_id                 BigInt
+  name                      String     @db.VarChar(255)
+  email                     String     @unique(map: "users_email_unique") @db.VarChar(255)
+  phone                     String?    @db.VarChar(50)
+  password                  String     @db.VarChar(255)
+  user_role_id              BigInt
+  is_active                 Boolean?   @default(true)
+  last_login                DateTime?  @db.Timestamptz(6)
+  theme_preference          String?    @default("light") @db.VarChar(10)
+  failed_login_attempts     Int?       @default(0)
+  account_locked            Boolean?   @default(false)
+  locked_until              DateTime?  @db.Timestamptz(6)
+  last_failed_login_attempt DateTime?  @db.Timestamptz(6)
+  created_at                DateTime?  @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime?  @default(now()) @db.Timestamptz(6)
+  tenants                   tenants    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user_roles                user_roles @relation(fields: [user_role_id], references: [id], onUpdate: NoAction)
+  estimates_submitted_by    estimates[]       @relation("SubmittedByEstimates")
+  estimate_history_modified estimate_history[] @relation("EstimateHistoryModifiedByUser")
+  estimate_documents_created estimate_documents[] @relation("EstimateDocumentsCreatedBy")
+  estimate_documents_updated estimate_documents[] @relation("EstimateDocumentsUpdatedBy")
+  customers_sales_rep       customers[]       @relation("CustomerSalesRep")
+  customers_assigned_estimator customers[]    @relation("CustomerAssignedEstimator")
+  qr_code_scans             qr_code_scans[]
+
+  @@unique([tenant_id, email], map: "users_tenant_email_unique")
+  @@index([email], map: "idx_users_email")
+  @@index([last_login], map: "idx_users_last_login")
+  @@index([tenant_id, email], map: "idx_users_tenant_email")
+  @@index([tenant_id], map: "idx_users_tenant_id")
+  @@index([user_role_id], map: "idx_users_user_role_id")
+}
+
