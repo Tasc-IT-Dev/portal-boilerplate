@@ -72,6 +72,9 @@ model customers {
   customer_documents               customer_documents[]
   customer_billing_addresses       customer_billing_addresses[]
   estimates                        estimates[]
+  booking_appointments             booking_appointments[]
+  membership_enrollments           membership_enrollments[]
+  recurring_subscriptions          recurring_subscriptions[]
   tenants                          tenants             @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   tier                             tiers?              @relation(fields: [tier_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
   sales_rep                        users?              @relation("CustomerSalesRep", fields: [sales_rep_id], references: [id], onUpdate: NoAction)
@@ -108,11 +111,17 @@ model customer_contacts {
   last_failed_login_attempt   DateTime?  @db.Timestamptz(6)
   has_portal_access           Boolean?   @default(false)
   can_purchase                Boolean?   @default(false)
+  is_active                   Boolean?   @default(true)
   created_at                  DateTime?  @default(now()) @db.Timestamptz(6)
   updated_at                  DateTime?  @default(now()) @db.Timestamptz(6)
   customers                   customers  @relation(fields: [customer_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   estimates                   estimates[]
   feedback                    feedback[]
+  booking_appointments        booking_appointments[]
+  membership_enrollments      membership_enrollments[]
+  membership_check_ins        membership_check_ins[]
+  membership_access_events    membership_access_events[]
+  recurring_subscriptions     recurring_subscriptions[]
   tenants                     tenants    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([password_reset_token], map: "idx_customer_contacts_password_reset_token")
@@ -881,6 +890,34 @@ model system_groups {
   @@index([system_name], map: "idx_system_groups_system_name")
 }
 
+/// Stripe Connect Standard OAuth connection (written by tasc-app-emp; read by portals).
+model stripe_connections {
+  id                 BigInt    @id @default(autoincrement())
+  tenant_id          BigInt    @unique(map: "stripe_connections_tenant_id_unique")
+  stripe_account_id  String    @db.VarChar(255)
+  account_type       String    @default("standard") @db.VarChar(20)
+  access_token       String?
+  refresh_token      String?
+  publishable_key    String?   @db.VarChar(255)
+  display_name       String?   @db.VarChar(255)
+  environment        String    @default("test") @db.VarChar(20)
+  charges_enabled    Boolean   @default(false)
+  payouts_enabled    Boolean   @default(false)
+  details_submitted  Boolean   @default(false)
+  /// When true, customer portal may offer Stripe card checkout.
+  portal_checkout_enabled Boolean @default(false)
+  is_active          Boolean   @default(true)
+  connected_at       DateTime? @db.Timestamptz(6)
+  last_status_at     DateTime? @db.Timestamptz(6)
+  created_at         DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime? @default(now()) @db.Timestamptz(6)
+  tenants            tenants   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([tenant_id], map: "idx_stripe_connections_tenant_id")
+  @@index([stripe_account_id], map: "idx_stripe_connections_stripe_account_id")
+  @@index([is_active], map: "idx_stripe_connections_is_active")
+}
+
 model tenants {
   id                       BigInt                     @id @default(autoincrement())
   name                     String                     @unique(map: "tenants_name_unique") @db.VarChar(255)
@@ -917,6 +954,26 @@ model tenants {
   qr_code_scans            qr_code_scans[]
   tenant_document_sequences tenant_document_sequences[]
   tenant_email_settings    tenant_email_settings?
+  stripe_connections       stripe_connections[]
+  booking_services         booking_services[]
+  booking_resources        booking_resources[]
+  booking_service_resources booking_service_resources[]
+  booking_availability_rules booking_availability_rules[]
+  booking_blackouts        booking_blackouts[]
+  booking_pages            booking_pages[]
+  booking_page_services    booking_page_services[]
+  booking_appointments     booking_appointments[]
+  membership_plans         membership_plans[]
+  membership_facility_locations membership_facility_locations[]
+  membership_plan_facilities membership_plan_facilities[]
+  membership_plan_booking_benefits membership_plan_booking_benefits[]
+  recurring_products       recurring_products[]
+  recurring_subscriptions  recurring_subscriptions[]
+  recurring_subscription_events recurring_subscription_events[]
+  membership_enrollments   membership_enrollments[]
+  membership_check_ins     membership_check_ins[]
+  membership_access_events membership_access_events[]
+  membership_booking_redemptions membership_booking_redemptions[]
   tenant_features          tenant_features[]
 
   @@index([created_at], map: "idx_tenants_created_at")
@@ -1043,6 +1100,7 @@ model users {
   estimate_documents_updated estimate_documents[] @relation("EstimateDocumentsUpdatedBy")
   customers_sales_rep       customers[]       @relation("CustomerSalesRep")
   customers_assigned_estimator customers[]    @relation("CustomerAssignedEstimator")
+  booking_resources         booking_resources[]
   qr_code_scans             qr_code_scans[]
 
   @@unique([tenant_id, email], map: "users_tenant_email_unique")
@@ -1053,3 +1111,425 @@ model users {
   @@index([user_role_id], map: "idx_users_user_role_id")
 }
 
+/// Bookable service type (module.booking) — shared with emp.
+model booking_services {
+  id                 BigInt   @id @default(autoincrement())
+  tenant_id          BigInt
+  name               String   @db.VarChar(255)
+  description        String?
+  duration_minutes   Int
+  buffer_before_min  Int      @default(0)
+  buffer_after_min   Int      @default(0)
+  capacity           Int      @default(1)
+  is_active          Boolean  @default(true)
+  sort_order         Int      @default(0)
+  created_at         DateTime @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime @default(now()) @db.Timestamptz(6)
+  tenants            tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  service_resources  booking_service_resources[]
+  page_services      booking_page_services[]
+  appointments       booking_appointments[]
+  membership_plan_booking_benefits membership_plan_booking_benefits[]
+  membership_booking_redemptions membership_booking_redemptions[]
+
+  @@index([tenant_id, is_active, sort_order], map: "idx_booking_services_tenant_active_sort")
+  @@index([tenant_id], map: "idx_booking_services_tenant_id")
+}
+
+model booking_resources {
+  id          BigInt   @id @default(autoincrement())
+  tenant_id   BigInt
+  name        String   @db.VarChar(255)
+  user_id     BigInt?
+  timezone    String   @default("America/Denver") @db.VarChar(64)
+  is_active   Boolean  @default(true)
+  sort_order  Int      @default(0)
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @db.Timestamptz(6)
+  tenants     tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users       users?   @relation(fields: [user_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  service_resources booking_service_resources[]
+  availability_rules booking_availability_rules[]
+  blackouts   booking_blackouts[]
+  appointments booking_appointments[]
+
+  @@index([tenant_id, is_active, sort_order], map: "idx_booking_resources_tenant_active_sort")
+  @@index([tenant_id], map: "idx_booking_resources_tenant_id")
+  @@index([user_id], map: "idx_booking_resources_user_id")
+}
+
+model booking_service_resources {
+  id          BigInt @id @default(autoincrement())
+  tenant_id   BigInt
+  service_id  BigInt
+  resource_id BigInt
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  tenants     tenants @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  services    booking_services @relation(fields: [service_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  resources   booking_resources @relation(fields: [resource_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([service_id, resource_id], map: "booking_service_resources_service_resource_unique")
+  @@index([tenant_id], map: "idx_booking_service_resources_tenant_id")
+  @@index([service_id], map: "idx_booking_service_resources_service")
+  @@index([resource_id], map: "idx_booking_service_resources_resource")
+}
+
+model booking_availability_rules {
+  id              BigInt @id @default(autoincrement())
+  tenant_id       BigInt
+  resource_id     BigInt
+  weekday         Int
+  start_minute    Int
+  end_minute      Int
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime @default(now()) @db.Timestamptz(6)
+  tenants         tenants @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  resources       booking_resources @relation(fields: [resource_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([tenant_id, resource_id, weekday], map: "idx_booking_availability_rules_resource_weekday")
+  @@index([tenant_id], map: "idx_booking_availability_rules_tenant_id")
+}
+
+model booking_blackouts {
+  id          BigInt   @id @default(autoincrement())
+  tenant_id   BigInt
+  resource_id BigInt
+  start_at    DateTime @db.Timestamptz(6)
+  end_at      DateTime @db.Timestamptz(6)
+  reason      String?  @db.VarChar(500)
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  tenants     tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  resources   booking_resources @relation(fields: [resource_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([tenant_id, resource_id, start_at, end_at], map: "idx_booking_blackouts_resource_range")
+  @@index([tenant_id], map: "idx_booking_blackouts_tenant_id")
+}
+
+model booking_pages {
+  id                      BigInt   @id @default(autoincrement())
+  tenant_id               BigInt
+  slug                    String   @db.VarChar(80)
+  title                   String   @db.VarChar(255)
+  description             String?
+  timezone                String   @default("America/Denver") @db.VarChar(64)
+  is_active               Boolean  @default(true)
+  cancel_policy_minutes   Int      @default(60)
+  created_at              DateTime @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime @default(now()) @db.Timestamptz(6)
+  tenants                 tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  page_services           booking_page_services[]
+  appointments            booking_appointments[]
+
+  @@unique([tenant_id, slug], map: "booking_pages_tenant_slug_unique")
+  @@index([tenant_id, is_active], map: "idx_booking_pages_tenant_active")
+  @@index([slug], map: "idx_booking_pages_slug")
+}
+
+model booking_page_services {
+  id         BigInt @id @default(autoincrement())
+  tenant_id  BigInt
+  page_id    BigInt
+  service_id BigInt
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  tenants    tenants @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  pages      booking_pages @relation(fields: [page_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  services   booking_services @relation(fields: [service_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([page_id, service_id], map: "booking_page_services_page_service_unique")
+  @@index([tenant_id], map: "idx_booking_page_services_tenant_id")
+  @@index([page_id], map: "idx_booking_page_services_page")
+  @@index([service_id], map: "idx_booking_page_services_service")
+}
+
+model booking_appointments {
+  id                 BigInt   @id @default(autoincrement())
+  tenant_id          BigInt
+  service_id         BigInt
+  resource_id        BigInt
+  page_id            BigInt?
+  status             String   @default("confirmed") @db.VarChar(30)
+  start_at           DateTime @db.Timestamptz(6)
+  end_at             DateTime @db.Timestamptz(6)
+  customer_id        BigInt?
+  contact_id         BigInt?
+  guest_name         String?  @db.VarChar(255)
+  guest_email        String?  @db.VarChar(255)
+  guest_phone        String?  @db.VarChar(50)
+  source             String   @db.VarChar(20)
+  hold_expires_at    DateTime? @db.Timestamptz(6)
+  manage_token       String   @unique(map: "booking_appointments_manage_token_unique") @db.VarChar(64)
+  notes              String?
+  cancelled_at       DateTime? @db.Timestamptz(6)
+  created_at         DateTime @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime @default(now()) @db.Timestamptz(6)
+  tenants            tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  services           booking_services @relation(fields: [service_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  resources          booking_resources @relation(fields: [resource_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  pages              booking_pages? @relation(fields: [page_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  customers          customers? @relation(fields: [customer_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  contacts           customer_contacts? @relation(fields: [contact_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  membership_booking_redemption membership_booking_redemptions?
+
+  @@index([tenant_id, resource_id, start_at, end_at], map: "idx_booking_appointments_resource_range")
+  @@index([tenant_id, status, start_at], map: "idx_booking_appointments_tenant_status_start")
+  @@index([tenant_id, customer_id], map: "idx_booking_appointments_customer")
+  @@index([tenant_id, contact_id], map: "idx_booking_appointments_contact")
+  @@index([tenant_id], map: "idx_booking_appointments_tenant_id")
+  @@index([service_id], map: "idx_booking_appointments_service")
+  @@index([guest_email], map: "idx_booking_appointments_guest_email")
+}
+
+/// Membership plan catalog (module.memberships) — shared with emp.
+model membership_plans {
+  id                     BigInt   @id @default(autoincrement())
+  tenant_id              BigInt
+  name                   String   @db.VarChar(255)
+  description            String?
+  /// month | year | custom_days
+  interval               String   @db.VarChar(20)
+  custom_days            Int?
+  price_cents            Int      @default(0)
+  currency               String   @default("USD") @db.VarChar(3)
+  grants_facility_access Boolean  @default(true)
+  is_active              Boolean  @default(true)
+  stripe_price_id        String?  @db.VarChar(255)
+  created_at             DateTime @default(now()) @db.Timestamptz(6)
+  updated_at             DateTime @default(now()) @db.Timestamptz(6)
+  tenants                tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  plan_facilities        membership_plan_facilities[]
+  plan_booking_benefits  membership_plan_booking_benefits[]
+  enrollments            membership_enrollments[]
+
+  @@index([tenant_id, is_active, name], map: "idx_membership_plans_tenant_active_name")
+  @@index([tenant_id], map: "idx_membership_plans_tenant_id")
+}
+
+/// Physical facility / door location for member access (module.memberships).
+model membership_facility_locations {
+  id          BigInt   @id @default(autoincrement())
+  tenant_id   BigInt
+  name        String   @db.VarChar(255)
+  code        String?  @db.VarChar(64)
+  notes       String?
+  is_active   Boolean  @default(true)
+  sort_order  Int      @default(0)
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @db.Timestamptz(6)
+  tenants     tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  plan_facilities membership_plan_facilities[]
+  check_ins   membership_check_ins[]
+  access_events membership_access_events[]
+
+  @@index([tenant_id, is_active, sort_order], map: "idx_membership_facility_locations_tenant_active_sort")
+  @@index([tenant_id], map: "idx_membership_facility_locations_tenant_id")
+}
+
+model membership_plan_facilities {
+  id                   BigInt @id @default(autoincrement())
+  tenant_id            BigInt
+  plan_id              BigInt
+  facility_location_id BigInt
+  created_at           DateTime @default(now()) @db.Timestamptz(6)
+  tenants              tenants @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  plans                membership_plans @relation(fields: [plan_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  facility_locations   membership_facility_locations @relation(fields: [facility_location_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([plan_id, facility_location_id], map: "membership_plan_facilities_plan_facility_unique")
+  @@index([tenant_id], map: "idx_membership_plan_facilities_tenant_id")
+  @@index([plan_id], map: "idx_membership_plan_facilities_plan")
+  @@index([facility_location_id], map: "idx_membership_plan_facilities_facility")
+}
+
+model membership_plan_booking_benefits {
+  id                  BigInt @id @default(autoincrement())
+  tenant_id           BigInt
+  plan_id             BigInt
+  booking_service_id  BigInt
+  member_only         Boolean  @default(false)
+  /// Null = unlimited included uses per billing period.
+  included_per_period Int?
+  /// 100 = fully included; 0 = list price.
+  discount_percent    Int      @default(100)
+  created_at          DateTime @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime @default(now()) @db.Timestamptz(6)
+  tenants             tenants @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  plans               membership_plans @relation(fields: [plan_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  booking_services    booking_services @relation(fields: [booking_service_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([plan_id, booking_service_id], map: "membership_plan_booking_benefits_plan_service_unique")
+  @@index([tenant_id], map: "idx_membership_plan_booking_benefits_tenant_id")
+  @@index([plan_id], map: "idx_membership_plan_booking_benefits_plan")
+  @@index([booking_service_id], map: "idx_membership_plan_booking_benefits_service")
+}
+
+/// Recurring product catalog (module.recurring_billing) — portal allowlist.
+model recurring_products {
+  id                BigInt   @id @default(autoincrement())
+  tenant_id         BigInt
+  name              String   @db.VarChar(255)
+  description       String?
+  interval          String   @db.VarChar(20)
+  custom_days       Int?
+  amount_cents      Int      @default(0)
+  currency          String   @default("USD") @db.VarChar(3)
+  is_active         Boolean  @default(true)
+  stripe_price_id   String?  @db.VarChar(255)
+  stripe_product_id String?  @db.VarChar(255)
+  metadata          Json     @default("{}")
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime @default(now()) @db.Timestamptz(6)
+  tenants           tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([tenant_id, is_active, name], map: "idx_recurring_products_tenant_active_name")
+  @@index([tenant_id], map: "idx_recurring_products_tenant_id")
+}
+
+/// Provider-backed subscription row (module.recurring_billing) — portal allowlist.
+model recurring_subscriptions {
+  id                       BigInt   @id @default(autoincrement())
+  tenant_id                BigInt
+  customer_id              BigInt?
+  contact_id               BigInt?
+  provider                 String   @default("stripe") @db.VarChar(30)
+  provider_subscription_id String   @db.VarChar(255)
+  status                   String   @db.VarChar(40)
+  interval                 String   @db.VarChar(20)
+  amount_cents             Int
+  currency                 String   @db.VarChar(3)
+  current_period_start     DateTime? @db.Timestamptz(6)
+  current_period_end       DateTime? @db.Timestamptz(6)
+  subject_type             String   @db.VarChar(64)
+  subject_id               BigInt
+  stripe_customer_id       String?  @db.VarChar(255)
+  created_at               DateTime @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime @default(now()) @db.Timestamptz(6)
+  tenants                  tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  customers                customers? @relation(fields: [customer_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  contacts                 customer_contacts? @relation(fields: [contact_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  membership_enrollments   membership_enrollments[]
+  events                   recurring_subscription_events[]
+
+  @@unique([tenant_id, provider, provider_subscription_id], map: "recurring_subscriptions_tenant_provider_external_unique")
+  @@index([tenant_id, status], map: "idx_recurring_subscriptions_tenant_status")
+  @@index([tenant_id, subject_type, subject_id], map: "idx_recurring_subscriptions_subject")
+  @@index([tenant_id, customer_id], map: "idx_recurring_subscriptions_customer")
+  @@index([tenant_id], map: "idx_recurring_subscriptions_tenant_id")
+  @@index([tenant_id, stripe_customer_id], map: "idx_recurring_subscriptions_stripe_customer")
+}
+
+model recurring_subscription_events {
+  id                BigInt   @id @default(autoincrement())
+  tenant_id         BigInt
+  subscription_id   BigInt?
+  provider          String   @default("stripe") @db.VarChar(30)
+  provider_event_id String   @db.VarChar(255)
+  event_type        String   @db.VarChar(64)
+  payload           Json     @default("{}")
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+  tenants           tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  subscriptions     recurring_subscriptions? @relation(fields: [subscription_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@unique([tenant_id, provider, provider_event_id], map: "recurring_subscription_events_tenant_provider_event_unique")
+  @@index([tenant_id, created_at], map: "idx_recurring_subscription_events_tenant_created")
+  @@index([subscription_id], map: "idx_recurring_subscription_events_subscription")
+  @@index([tenant_id], map: "idx_recurring_subscription_events_tenant_id")
+}
+
+/// Active or historical membership for a customer/contact (module.memberships).
+model membership_enrollments {
+  id                       BigInt   @id @default(autoincrement())
+  tenant_id                BigInt
+  customer_id              BigInt?
+  contact_id               BigInt?
+  plan_id                  BigInt
+  /// active | past_due | paused | cancelled | expired
+  status                   String   @db.VarChar(30)
+  starts_at                DateTime @db.Timestamptz(6)
+  current_period_start     DateTime? @db.Timestamptz(6)
+  current_period_end       DateTime? @db.Timestamptz(6)
+  /// staff | stripe | portal
+  source                   String   @db.VarChar(20)
+  recurring_subscription_id BigInt?
+  notes                    String?
+  created_at               DateTime @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime @default(now()) @db.Timestamptz(6)
+  tenants                  tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  customers                customers? @relation(fields: [customer_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  contacts                 customer_contacts? @relation(fields: [contact_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  plans                    membership_plans @relation(fields: [plan_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  recurring_subscriptions  recurring_subscriptions? @relation(fields: [recurring_subscription_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  check_ins                membership_check_ins[]
+  access_events            membership_access_events[]
+  booking_redemptions      membership_booking_redemptions[]
+
+  @@index([tenant_id, status, starts_at], map: "idx_membership_enrollments_tenant_status_starts")
+  @@index([tenant_id, customer_id], map: "idx_membership_enrollments_customer")
+  @@index([tenant_id, contact_id], map: "idx_membership_enrollments_contact")
+  @@index([tenant_id, plan_id], map: "idx_membership_enrollments_plan")
+  @@index([tenant_id], map: "idx_membership_enrollments_tenant_id")
+  @@index([recurring_subscription_id], map: "idx_membership_enrollments_recurring_subscription")
+}
+
+model membership_check_ins {
+  id                   BigInt   @id @default(autoincrement())
+  tenant_id            BigInt
+  enrollment_id        BigInt?
+  contact_id           BigInt
+  facility_location_id BigInt
+  checked_in_at        DateTime @db.Timestamptz(6)
+  /// staff | portal | kiosk
+  method               String   @db.VarChar(20)
+  staff_user_id        BigInt?
+  created_at           DateTime @default(now()) @db.Timestamptz(6)
+  tenants              tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  enrollments          membership_enrollments? @relation(fields: [enrollment_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  contacts             customer_contacts @relation(fields: [contact_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  facility_locations   membership_facility_locations @relation(fields: [facility_location_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([tenant_id, checked_in_at], map: "idx_membership_check_ins_tenant_checked_in")
+  @@index([tenant_id, contact_id, checked_in_at], map: "idx_membership_check_ins_contact_checked_in")
+  @@index([tenant_id, facility_location_id, checked_in_at], map: "idx_membership_check_ins_facility_checked_in")
+  @@index([tenant_id], map: "idx_membership_check_ins_tenant_id")
+  @@index([enrollment_id], map: "idx_membership_check_ins_enrollment")
+}
+
+model membership_access_events {
+  id                   BigInt   @id @default(autoincrement())
+  tenant_id            BigInt
+  contact_id           BigInt?
+  enrollment_id        BigInt?
+  facility_location_id BigInt?
+  event_type           String   @db.VarChar(64)
+  reason               String?
+  actor_user_id        BigInt?
+  payload              Json     @default("{}")
+  created_at           DateTime @default(now()) @db.Timestamptz(6)
+  tenants              tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  contacts             customer_contacts? @relation(fields: [contact_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  enrollments          membership_enrollments? @relation(fields: [enrollment_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  facility_locations   membership_facility_locations? @relation(fields: [facility_location_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([tenant_id, created_at], map: "idx_membership_access_events_tenant_created")
+  @@index([tenant_id, contact_id, created_at], map: "idx_membership_access_events_contact_created")
+  @@index([tenant_id, event_type, created_at], map: "idx_membership_access_events_type_created")
+  @@index([tenant_id], map: "idx_membership_access_events_tenant_id")
+}
+
+model membership_booking_redemptions {
+  id                 BigInt   @id @default(autoincrement())
+  tenant_id          BigInt
+  enrollment_id      BigInt
+  appointment_id     BigInt
+  period_key         String   @db.VarChar(32)
+  booking_service_id BigInt
+  created_at         DateTime @default(now()) @db.Timestamptz(6)
+  tenants            tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  enrollments        membership_enrollments @relation(fields: [enrollment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  appointments       booking_appointments @relation(fields: [appointment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  booking_services   booking_services @relation(fields: [booking_service_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([appointment_id], map: "membership_booking_redemptions_appointment_unique")
+  @@index([tenant_id], map: "idx_membership_booking_redemptions_tenant_id")
+  @@index([enrollment_id, period_key], map: "idx_membership_booking_redemptions_enrollment_period")
+  @@index([booking_service_id], map: "idx_membership_booking_redemptions_service")
+}
