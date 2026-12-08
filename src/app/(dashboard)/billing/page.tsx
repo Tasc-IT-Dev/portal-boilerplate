@@ -48,7 +48,13 @@ function stripePromiseFor(publishableKey: string, stripeAccount: string) {
   return cached;
 }
 
-function ConfirmForm({ onDone }: { onDone: () => void }) {
+function ConfirmForm({
+  subscriptionId,
+  onDone,
+}: {
+  subscriptionId: number;
+  onDone: () => void;
+}) {
   const stripe = useStripe();
   const elements = useElements();
   const [busy, setBusy] = useState(false);
@@ -70,11 +76,14 @@ function ConfirmForm({ onDone }: { onDone: () => void }) {
             },
             redirect: 'if_required',
           })
-          .then((result) => {
+          .then(async (result) => {
             if (result.error) {
               setError(result.error.message ?? 'Payment failed');
               return;
             }
+            await fetch(`/api/billing/subscriptions/${subscriptionId}/sync`, {
+              method: 'POST',
+            }).catch(() => undefined);
             onDone();
           })
           .finally(() => setBusy(false));
@@ -202,6 +211,7 @@ export default function PortalBillingPage() {
             options={{ clientSecret: intent.client_secret }}
           >
             <ConfirmForm
+              subscriptionId={intent.subscription_id}
               onDone={() => {
                 setIntent(null);
                 void reload();

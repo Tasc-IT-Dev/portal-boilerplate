@@ -5,6 +5,11 @@ import { authOptions } from '@/app/api/auth/[...nextauth]/options';
 
 const moduleLinks = [
   {
+    href: '/my-account',
+    title: 'My account',
+    description: 'Contact info and password.',
+  },
+  {
     href: '/booking',
     title: 'Booking',
     description: 'Schedule appointments (module.booking).',

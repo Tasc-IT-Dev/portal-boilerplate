@@ -25,11 +25,13 @@
 
 | Route | Emp feature key | Notes |
 |---|---|---|
-| `/booking` | `module.booking` | Contact books against tenant services/resources |
+| `/booking` | `module.booking` | Authenticated contact booking |
+| `/book/[slug]` | `module.booking` | Guest public booking page + manage token |
 | `/membership` | `module.memberships` | Enrollment status, benefits, facility check-in |
-| `/billing` | `module.recurring_billing` | Stripe Connect subscribe via Payment Element |
+| `/billing` | `module.recurring_billing` | Stripe Connect subscribe + webhook/status sync |
+| `/register`, `/forgot-password`, `/my-account` | `module.portal` | Auth lifecycle |
 
-Enable features on the tenant in emp. Billing also needs `stripe_connections.portal_checkout_enabled` and platform Stripe env vars.
+Enable features on the tenant in emp. Billing needs `stripe_connections.portal_checkout_enabled`, platform Stripe env vars, and a Connect webhook to `/api/stripe/webhook`. Password reset needs `SENDGRID_TRANSACTIONAL_API_KEY` + `tenant_email_settings.from_email`.
 
 ## SWAD example
 

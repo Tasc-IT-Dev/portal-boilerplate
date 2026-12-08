@@ -26,7 +26,7 @@ async function isRecurringBillingEnabled(tenantId: number): Promise<boolean> {
   return row?.enabled === true;
 }
 
-function mapStripeSubStatus(status: Stripe.Subscription.Status): string {
+export function mapStripeSubStatus(status: Stripe.Subscription.Status): string {
   switch (status) {
     case 'active':
     case 'trialing':
@@ -44,6 +44,123 @@ function mapStripeSubStatus(status: Stripe.Subscription.Status): string {
     default:
       return status;
   }
+}
+
+/** Pull Stripe subscription status into local recurring_subscriptions row. */
+export async function syncPortalSubscriptionFromStripe(params: {
+  contactId?: number;
+  subscriptionId: number;
+}) {
+  const tenantId = getRequiredTenantId();
+  const connection = await findActiveStripeConnectionForTenant(tenantId);
+  if (!connection) {
+    throw Object.assign(new Error('Stripe is not connected'), { status: 409 });
+  }
+
+  const sub = await prisma.recurring_subscriptions.findFirst({
+    where: {
+      tenant_id: BigInt(tenantId),
+      id: BigInt(params.subscriptionId),
+      ...(params.contactId != null
+        ? { contact_id: BigInt(params.contactId) }
+        : {}),
+    },
+  });
+  if (!sub) {
+    throw Object.assign(new Error('Subscription not found'), { status: 404 });
+  }
+
+  const stripe = getPortalStripe();
+  const refreshed = await stripe.subscriptions.retrieve(
+    sub.provider_subscription_id,
+    undefined,
+    { stripeAccount: connection.stripeAccountId }
+  );
+
+  const period = subscriptionPeriod(refreshed);
+  await prisma.recurring_subscriptions.update({
+    where: { id: sub.id },
+    data: {
+      status: mapStripeSubStatus(refreshed.status),
+      current_period_start: period.start,
+      current_period_end: period.end,
+      updated_at: new Date(),
+    },
+  });
+
+  return {
+    ok: true as const,
+    status: mapStripeSubStatus(refreshed.status),
+  };
+}
+
+function subscriptionPeriod(sub: Stripe.Subscription): {
+  start: Date | null;
+  end: Date | null;
+} {
+  const item = sub.items?.data?.[0] as
+    | { current_period_start?: number; current_period_end?: number }
+    | undefined;
+  const startSec =
+    item?.current_period_start ??
+    (sub as { current_period_start?: number }).current_period_start;
+  const endSec =
+    item?.current_period_end ??
+    (sub as { current_period_end?: number }).current_period_end;
+  return {
+    start: startSec ? new Date(startSec * 1000) : null,
+    end: endSec ? new Date(endSec * 1000) : null,
+  };
+}
+
+/** Webhook path: upsert local row from Connect account subscription object. */
+export async function applyStripeSubscriptionWebhook(params: {
+  stripeAccountId: string;
+  subscription: Stripe.Subscription;
+}) {
+  const tenantId = getRequiredTenantId();
+  const connection = await findActiveStripeConnectionForTenant(tenantId);
+  if (!connection || connection.stripeAccountId !== params.stripeAccountId) {
+    return { ok: false as const, reason: 'account_mismatch' };
+  }
+
+  const existing = await prisma.recurring_subscriptions.findFirst({
+    where: {
+      tenant_id: BigInt(tenantId),
+      provider: 'stripe',
+      provider_subscription_id: params.subscription.id,
+    },
+  });
+  if (!existing) {
+    return { ok: false as const, reason: 'not_found' };
+  }
+
+  const period = subscriptionPeriod(params.subscription);
+  await prisma.recurring_subscriptions.update({
+    where: { id: existing.id },
+    data: {
+      status: mapStripeSubStatus(params.subscription.status),
+      current_period_start: period.start,
+      current_period_end: period.end,
+      updated_at: new Date(),
+    },
+  });
+
+  await prisma.recurring_subscription_events.create({
+    data: {
+      tenant_id: BigInt(tenantId),
+      subscription_id: existing.id,
+      provider: 'stripe',
+      provider_event_id: `sync_${params.subscription.id}_${params.subscription.status}_${Date.now()}`,
+      event_type: 'subscription.synced',
+      payload: {
+        status: params.subscription.status,
+        stripe_account: params.stripeAccountId,
+      },
+    },
+  }).catch(() => undefined);
+
+  return { ok: true as const, status: mapStripeSubStatus(params.subscription.status) };
 }
 
 export async function listPortalBilling(contactId: number) {

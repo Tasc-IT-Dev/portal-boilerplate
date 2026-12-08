@@ -19,9 +19,10 @@ portal-boilerplate (this app)
 - Account lockout + password policy (from `@tasc-dev/portal-shared`)
 - Middleware with CSP/security headers + public route gating (Stripe.js allowed for billing)
 - Route groups: `(auth)`, `(dashboard)`
-- **Booking** — `/booking` + `/api/booking/*` (`module.booking`)
+- **Auth lifecycle** — register, forgot/reset/change password, my-account (SendGrid + `tenant_email_settings`)
+- **Booking** — authenticated `/booking` + guest `/book/[slug]` (`module.booking`)
 - **Membership** — `/membership` + `/api/membership/*` (`module.memberships`)
-- **Recurring billing** — `/billing` + `/api/billing/*` (`module.recurring_billing`, Stripe Connect)
+- **Recurring billing** — `/billing` + Stripe webhook sync (`module.recurring_billing`, Stripe Connect)
 - Redux cart scaffold (customize line-item shape per tenant)
 - Prisma client wiring (schema synced from emp — see `prisma/README.md`)
 

@@ -77,7 +77,15 @@ export default withAuth(
     callbacks: {
       authorized: ({ token, req }) => {
         const pathname = req.nextUrl.pathname;
-        if (isPortalPublicPath(pathname)) {
+        if (
+          isPortalPublicPath(pathname, {
+            extraPublicRoutes: ['/book', '/forgot-password', '/reset-password'],
+            extraPublicApiPrefixes: [
+              '/api/public/booking',
+              '/api/stripe/webhook',
+            ],
+          })
+        ) {
           return true;
         }
         return !!token;
