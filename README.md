@@ -1,16 +1,18 @@
 # portal-boilerplate
 
-Next.js customer portal template for TASC tenants. Prefer **N Vercel deploys of this repo** (one `TENANT_ID` each). Fork to `{tenant}-app-main` only when the site is truly unique.
+Next.js customer portal **clone template** for TASC tenants. Create `{tenant}-app-main` from this repo, then customize freely. One Vercel project + `TENANT_ID` per portal repo.
+
+Overlapping contracts stay in [`@tasc-dev/portal-shared`](https://github.com/Tasc-IT-Dev/portal-shared) — prefer package bumps over copy-paste across portal forks.
 
 ## Architecture
 
 ```
-portal-boilerplate (this app)
+portal-boilerplate (clone once → {tenant}-app-main)
   ├── @tasc-dev/portal-shared     — cross-portal utilities (env, auth routes, doc numbers, …)
   └── @tasc-dev/<tenant>-pack     — optional domain pack (e.g. swad-fabrication-shared for SWAD)
 ```
 
-**Reference implementation:** [swad-app-main](https://github.com/Tasc-IT-Dev/swad-app-main) (SWAD marketing + door catalog + fabrication on top of this shell).
+**Examples:** [swad-app-main](https://github.com/Tasc-IT-Dev/swad-app-main), [sweetmedicine-app-main](https://github.com/Tasc-IT-Dev/sweetmedicine-app-main).
 
 ## Included (platform shell)
 
@@ -28,17 +30,18 @@ portal-boilerplate (this app)
 
 Module pages return `enabled: false` when the tenant feature is off; enable modules in the emp platform console.
 
-## Quick start
+## New portal checklist
 
-1. Deploy this repo (or fork → `{tenant}-app-main` if needed)
+1. Clone this repo → `Tasc-IT-Dev/{tenant}-app-main` (do not deploy this template repo for customers)
 2. Copy portal Prisma schema from `tasc-app-emp` when emp schema changes (see `prisma/README.md`)
 3. Set `.env.local` from `.env.example` (include Stripe keys if using billing)
 4. Enable `module.portal` (+ booking / memberships / recurring_billing as needed) for the tenant
 5. Ensure emp has an active `stripe_connections` row with `portal_checkout_enabled` for billing
 6. `npm install && npx prisma generate && npm run dev`
 7. Add tenant branding, marketing pages, and domain pack (if any)
+8. Create a Vercel project linked to the new repo; set `TENANT_ID` + secrets
 
-See [docs/TENANT_CUSTOMIZATION.md](./docs/TENANT_CUSTOMIZATION.md) for what to add vs keep generic.
+See [docs/TENANT_CUSTOMIZATION.md](./docs/TENANT_CUSTOMIZATION.md) for what to customize vs keep in sync via `portal-shared`.
 
 ## Env contract
 

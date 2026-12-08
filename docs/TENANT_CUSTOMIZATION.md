@@ -1,14 +1,14 @@
 # Tenant customization guide
 
-## Keep generic (do not fork per tenant)
+## Prefer `portal-shared` (do not diverge casually)
+
+Each portal is its own `{tenant}-app-main` repo and may customize UI freely. Keep these contracts aligned via `@tasc-dev/portal-shared` when possible:
 
 - Auth, session, lockout, password policy
-- Middleware + CSP
-- Cart/checkout/order confirmation flow shape
-- Estimate list/detail/approve shell
-- Dashboard + my-account shell
-- Booking / membership / recurring billing surfaces (module-gated)
-- `@tasc-dev/portal-shared` imports
+- Public-route helpers / middleware matching
+- Cart/checkout/order confirmation flow shape (shell)
+- Booking / membership / recurring billing surfaces (module-gated APIs)
+- Stripe Connect helpers / `ServiceResult` / server env
 
 ## Customize per tenant
 
@@ -53,9 +53,10 @@ isPortalPublicPath(pathname, {
 
 ## New tenant checklist
 
-1. Platform: enable `module.portal` (+ booking / memberships / recurring_billing as needed)
-2. Deploy this boilerplate with `TENANT_ID` (preferred) or fork only if the site is unique
-3. Brand the shell (layout, login page)
+1. Clone `portal-boilerplate` → `{tenant}-app-main`
+2. Platform: enable `module.portal` (+ booking / memberships / recurring_billing as needed)
+3. Brand the shell (layout, login page) in the new repo
 4. Configure Stripe Connect in emp if using `/billing`
 5. Add marketing routes if needed
 6. Add domain pack dependency only if tenant uses that manufacturing/catalog vertical
+7. Create a Vercel project for the new repo; set `TENANT_ID` + secrets
