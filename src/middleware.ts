@@ -34,13 +34,14 @@ export default withAuth(
       "'unsafe-inline'",
       `'nonce-${nonce}'`,
       "'strict-dynamic'",
+      'https://js.stripe.com',
     ];
     if (isDevelopment) {
       scriptSrc.push("'unsafe-eval'");
     }
 
     const frameAncestors = isEstimatePdfRoute ? "'self'" : "'none'";
-    const frameSrc = ["'self'"];
+    const frameSrc = ["'self'", 'https://js.stripe.com', 'https://hooks.stripe.com'];
     const vercelEnv = process.env.VERCEL_ENV;
     if (isDevelopment || vercelEnv === 'preview' || vercelEnv === 'development') {
       frameSrc.push('https://vercel.live');
@@ -76,7 +77,15 @@ export default withAuth(
     callbacks: {
       authorized: ({ token, req }) => {
         const pathname = req.nextUrl.pathname;
-        if (isPortalPublicPath(pathname)) {
+        if (
+          isPortalPublicPath(pathname, {
+            extraPublicRoutes: ['/book', '/forgot-password', '/reset-password'],
+            extraPublicApiPrefixes: [
+              '/api/public/booking',
+              '/api/stripe/webhook',
+            ],
+          })
+        ) {
           return true;
         }
         return !!token;

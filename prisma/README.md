@@ -13,7 +13,7 @@ This folder contains the same `schema.prisma` as **tasc-app-emp**; both apps use
    using env that points at the **same** `POSTGRES_URL` this app uses.
 
 2. **Refresh this app's schema** after any migration or `schema.prisma` edit in emp:  
-   Copy `prisma/schema.prisma` from **tasc-app-emp** into this folder (single source of truth), then run:
+   Prefer regenerating the portal allowlist subset in emp (`npm run portal-schema:generate`) and merging needed models (booking / memberships / recurring_billing / `stripe_connections` are required for those module surfaces). Then run:
    `npm run prisma:generate`
 
 3. **Never let this repo's schema drift from emp** — drift causes runtime Prisma errors against Postgres.

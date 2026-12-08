@@ -71,10 +71,19 @@ export default function LoginForm() {
       <button
         type="submit"
         disabled={loading}
-        className="w-full rounded bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-500 disabled:opacity-50"
+        className="w-full rounded bg-sky-700 px-4 py-2 font-medium text-white hover:bg-sky-600 disabled:opacity-50"
       >
         {loading ? 'Signing in…' : 'Sign in'}
       </button>
+
+      <div className="flex justify-between text-sm">
+        <a href="/forgot-password" className="text-sky-400 underline">
+          Forgot password
+        </a>
+        <a href="/register" className="text-sky-400 underline">
+          Create account
+        </a>
+      </div>
     </form>
   );
 }
