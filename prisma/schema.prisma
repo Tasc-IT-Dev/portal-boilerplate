@@ -995,6 +995,8 @@ model tenants {
   booking_pages            booking_pages[]
   booking_page_services    booking_page_services[]
   booking_appointments     booking_appointments[]
+  user_google_calendar_connections user_google_calendar_connections[]
+  booking_appointment_google_events booking_appointment_google_events[]
   membership_plans         membership_plans[]
   membership_facility_locations membership_facility_locations[]
   membership_plan_facilities membership_plan_facilities[]
@@ -1133,6 +1135,8 @@ model users {
   customers_sales_rep       customers[]       @relation("CustomerSalesRep")
   customers_assigned_estimator customers[]    @relation("CustomerAssignedEstimator")
   booking_resources         booking_resources[]
+  user_google_calendar_connections user_google_calendar_connections[]
+  booking_appointment_google_events booking_appointment_google_events[] @relation("BookingAppointmentGoogleEventUser")
   qr_code_scans             qr_code_scans[]
 
   @@unique([tenant_id, email], map: "users_tenant_email_unique")
@@ -1150,6 +1154,8 @@ model booking_services {
   name               String   @db.VarChar(255)
   description        String?
   duration_minutes   Int
+  /// Calendar occupancy in minutes (shared with emp).
+  block_minutes      Int
   buffer_before_min  Int      @default(0)
   buffer_after_min   Int      @default(0)
   capacity           Int      @default(1)
@@ -1173,6 +1179,8 @@ model booking_resources {
   tenant_id   BigInt
   name        String   @db.VarChar(255)
   user_id     BigInt?
+  max_consecutive_minutes Int?
+  break_minutes Int?
   timezone    String   @default("America/Denver") @db.VarChar(64)
   is_active   Boolean  @default(true)
   sort_order  Int      @default(0)
@@ -1279,6 +1287,7 @@ model booking_appointments {
   service_id         BigInt
   resource_id        BigInt
   page_id            BigInt?
+  assigned_user_id   BigInt?
   status             String   @default("confirmed") @db.VarChar(30)
   start_at           DateTime @db.Timestamptz(6)
   end_at             DateTime @db.Timestamptz(6)
@@ -1301,6 +1310,7 @@ model booking_appointments {
   customers          customers? @relation(fields: [customer_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
   contacts           customer_contacts? @relation(fields: [contact_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
   membership_booking_redemption membership_booking_redemptions?
+  google_calendar_events booking_appointment_google_events[]
 
   @@index([tenant_id, resource_id, start_at, end_at], map: "idx_booking_appointments_resource_range")
   @@index([tenant_id, status, start_at], map: "idx_booking_appointments_tenant_status_start")
@@ -1309,6 +1319,49 @@ model booking_appointments {
   @@index([tenant_id], map: "idx_booking_appointments_tenant_id")
   @@index([service_id], map: "idx_booking_appointments_service")
   @@index([guest_email], map: "idx_booking_appointments_guest_email")
+}
+
+/// Per-user Google Calendar OAuth (personal calendar sync for module.booking).
+model user_google_calendar_connections {
+  id                    BigInt    @id @default(autoincrement())
+  tenant_id             BigInt
+  user_id               BigInt
+  google_account_email  String?   @db.VarChar(255)
+  access_token          String?
+  refresh_token         String
+  access_token_expires_at DateTime? @db.Timestamptz(6)
+  scopes                String?   @db.VarChar(1000)
+  is_active             Boolean   @default(true)
+  connected_at          DateTime? @db.Timestamptz(6)
+  revoked_at            DateTime? @db.Timestamptz(6)
+  created_at            DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime  @default(now()) @db.Timestamptz(6)
+  tenants               tenants   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                 users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([tenant_id, user_id], map: "user_google_calendar_connections_tenant_user_unique")
+  @@index([tenant_id], map: "idx_user_google_calendar_connections_tenant_id")
+  @@index([user_id], map: "idx_user_google_calendar_connections_user_id")
+  @@index([is_active], map: "idx_user_google_calendar_connections_is_active")
+}
+
+/// Maps booking appointments to Google Calendar events for a staff user.
+model booking_appointment_google_events {
+  id               BigInt   @id @default(autoincrement())
+  tenant_id        BigInt
+  appointment_id   BigInt
+  user_id          BigInt
+  google_event_id  String   @db.VarChar(255)
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime @default(now()) @db.Timestamptz(6)
+  tenants          tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  appointments     booking_appointments @relation(fields: [appointment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users            users    @relation("BookingAppointmentGoogleEventUser", fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([appointment_id, user_id], map: "booking_appointment_google_events_appt_user_unique")
+  @@index([tenant_id], map: "idx_booking_appointment_google_events_tenant_id")
+  @@index([appointment_id], map: "idx_booking_appointment_google_events_appointment")
+  @@index([user_id], map: "idx_booking_appointment_google_events_user")
 }
 
 /// Membership plan catalog (module.memberships) — shared with emp.

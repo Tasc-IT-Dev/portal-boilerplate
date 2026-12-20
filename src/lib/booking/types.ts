@@ -38,6 +38,8 @@ export type BookingResourceRow = {
   tenant_id: number;
   name: string;
   user_id: number | null;
+  max_consecutive_minutes?: number | null;
+  break_minutes?: number | null;
   timezone: string;
   is_active: boolean;
   sort_order: number;
@@ -79,6 +81,7 @@ export type BookingAppointmentRow = {
   service_id: number;
   resource_id: number;
   page_id: number | null;
+  assigned_user_id?: number | null;
   status: BookingAppointmentStatus;
   start_at: Date;
   end_at: Date;
