@@ -10,6 +10,12 @@ import type {
   BookingSlot,
 } from '@/lib/booking/types';
 import { BOOKING_OCCUPYING_STATUSES } from '@/lib/booking/types';
+import {
+  CONSECUTIVE_LIMIT_MESSAGE,
+  appointmentsForStaffLimit,
+  consecutiveLimitExceeded,
+  type ConsecutiveLimit,
+} from '@/lib/booking/consecutiveBreak';
 
 export type AvailabilityEngineInput = {
   timezone: string;
@@ -21,12 +27,20 @@ export type AvailabilityEngineInput = {
   bufferAfterMin: number;
   capacity: number;
   resourceId: number;
+  assignedUserId?: number | null;
   rules: readonly BookingAvailabilityRuleRow[];
   blackouts: readonly BookingBlackoutRow[];
   appointments: readonly Pick<
     BookingAppointmentRow,
-    'resource_id' | 'status' | 'start_at' | 'end_at' | 'hold_expires_at'
+    | 'id'
+    | 'resource_id'
+    | 'assigned_user_id'
+    | 'status'
+    | 'start_at'
+    | 'end_at'
+    | 'hold_expires_at'
   >[];
+  consecutiveLimit?: ConsecutiveLimit | null;
   /** Slot step in minutes (default = duration). */
   stepMinutes?: number;
   now?: Date;
@@ -186,6 +200,24 @@ export function expandAvailabilitySlots(input: AvailabilityEngineInput): Booking
         ).length;
         if (conflicts >= capacity) continue;
 
+        if (input.consecutiveLimit) {
+          const staffAppointments = appointmentsForStaffLimit(
+            input.appointments.filter((a) => appointmentOccupies(a, now)),
+            input.resourceId,
+            input.assignedUserId
+          );
+          if (
+            consecutiveLimitExceeded({
+              startAt: slotStart,
+              endAt: slotEnd,
+              limit: input.consecutiveLimit,
+              appointments: staffAppointments,
+            })
+          ) {
+            continue;
+          }
+        }
+
         slots.push({
           start_at: slotStart.toISOString(),
           end_at: slotEnd.toISOString(),
@@ -207,11 +239,19 @@ export function assertSlotFree(params: {
   bufferAfterMin: number;
   capacity: number;
   resourceId: number;
+  assignedUserId?: number | null;
   blackouts: readonly BookingBlackoutRow[];
   appointments: readonly Pick<
     BookingAppointmentRow,
-    'resource_id' | 'status' | 'start_at' | 'end_at' | 'hold_expires_at' | 'id'
+    | 'resource_id'
+    | 'assigned_user_id'
+    | 'status'
+    | 'start_at'
+    | 'end_at'
+    | 'hold_expires_at'
+    | 'id'
   >[];
+  consecutiveLimit?: ConsecutiveLimit | null;
   excludeAppointmentId?: number;
   now?: Date;
 }): { ok: true } | { ok: false; reason: string } {
@@ -241,6 +281,26 @@ export function assertSlotFree(params: {
 
   if (conflicts >= Math.max(1, params.capacity)) {
     return { ok: false, reason: 'Slot is no longer available.' };
+  }
+
+  if (params.consecutiveLimit) {
+    const occupying = params.appointments.filter((a) => appointmentOccupies(a, now));
+    const staffAppointments = appointmentsForStaffLimit(
+      occupying,
+      params.resourceId,
+      params.assignedUserId,
+      params.excludeAppointmentId
+    );
+    if (
+      consecutiveLimitExceeded({
+        startAt: params.startAt,
+        endAt: params.endAt,
+        limit: params.consecutiveLimit,
+        appointments: staffAppointments,
+      })
+    ) {
+      return { ok: false, reason: CONSECUTIVE_LIMIT_MESSAGE };
+    }
   }
   return { ok: true };
 }

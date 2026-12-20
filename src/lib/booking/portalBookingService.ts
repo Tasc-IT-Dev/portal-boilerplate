@@ -9,7 +9,18 @@ import {
   assertSlotFree,
   expandAvailabilitySlots,
 } from '@/lib/booking/availabilityEngine';
-import { BOOKING_OCCUPYING_STATUSES } from '@/lib/booking/types';
+import { listGoogleBusyBlackoutsForResource } from '@/lib/booking/googleCalendarBusy';
+import { bookingCalendarBlockMinutes } from '@/lib/booking/serviceDuration';
+import {
+  loadPortalConstraintAppointments,
+  loadPortalStaffResources,
+  mapPortalConstraintAppointments,
+  mapPortalStaffResource,
+  portalConsecutiveLimit,
+  portalConsecutivePadMs,
+  portalConstraintResourceIds,
+  portalConstraintUserIds,
+} from '@/lib/booking/portalConstraint';
 import {
   recordMembershipBookingRedemption,
   resolveMembershipBookingBenefit,
@@ -116,6 +127,18 @@ export async function listPortalSlots(params: {
     },
   });
   const ids = resources.map((r) => n(r.id));
+  const staffResources = await loadPortalStaffResources(tenantId);
+  const constraintUserIds = portalConstraintUserIds(
+    resources.map(mapPortalStaffResource)
+  );
+  const appointmentResourceIds = portalConstraintResourceIds(
+    staffResources,
+    ids,
+    constraintUserIds
+  );
+  const consecutivePad = portalConsecutivePadMs(staffResources);
+  const appointmentFrom = new Date(params.from.getTime() - consecutivePad);
+  const appointmentTo = new Date(params.to.getTime() + consecutivePad);
   const [rules, blackouts, appointments] = await Promise.all([
     prisma.booking_availability_rules.findMany({
       where: {
@@ -131,13 +154,12 @@ export async function listPortalSlots(params: {
         end_at: { gt: params.from },
       },
     }),
-    prisma.booking_appointments.findMany({
-      where: {
-        tenant_id: BigInt(tenantId),
-        resource_id: { in: ids.map((id) => BigInt(id)) },
-        start_at: { lt: params.to },
-        end_at: { gt: params.from },
-      },
+    loadPortalConstraintAppointments({
+      tenantId,
+      resourceIds: appointmentResourceIds,
+      userIds: constraintUserIds,
+      from: appointmentFrom,
+      to: appointmentTo,
     }),
   ]);
 
@@ -157,29 +179,34 @@ export async function listPortalSlots(params: {
     end_at: b.end_at,
     reason: b.reason,
   }));
-  const mappedAppts = appointments.map((a) => ({
-    resource_id: n(a.resource_id),
-    status: a.status as (typeof BOOKING_OCCUPYING_STATUSES)[number],
-    start_at: a.start_at,
-    end_at: a.end_at,
-    hold_expires_at: a.hold_expires_at,
-  }));
+  const mappedAppts = mapPortalConstraintAppointments(appointments);
 
   const slots = [];
   for (const resource of resources) {
+    const mappedResource = mapPortalStaffResource(resource);
+    const googleBlackouts = await listGoogleBusyBlackoutsForResource({
+      tenantId,
+      resourceId: n(resource.id),
+      resourceUserId: resource.user_id == null ? null : n(resource.user_id),
+      timezone: resource.timezone,
+      from: params.from,
+      to: params.to,
+    });
     slots.push(
       ...expandAvailabilitySlots({
         timezone: resource.timezone,
         rangeStart: params.from,
         rangeEnd: params.to,
-        durationMinutes: service.duration_minutes,
+        durationMinutes: bookingCalendarBlockMinutes(service),
         bufferBeforeMin: service.buffer_before_min,
         bufferAfterMin: service.buffer_after_min,
         capacity: service.capacity,
         resourceId: n(resource.id),
+        assignedUserId: mappedResource.user_id,
         rules: mappedRules,
-        blackouts: mappedBlackouts,
+        blackouts: [...mappedBlackouts, ...googleBlackouts],
         appointments: mappedAppts,
+        consecutiveLimit: portalConsecutiveLimit(mappedResource, staffResources),
       })
     );
   }
@@ -215,7 +242,7 @@ export async function createPortalAppointment(params: {
   }
 
   const endAt = new Date(
-    params.startAt.getTime() + service.duration_minutes * 60_000
+    params.startAt.getTime() + bookingCalendarBlockMinutes(service) * 60_000
   );
   const candidateIds = params.resourceId
     ? service.service_resources
@@ -231,11 +258,21 @@ export async function createPortalAppointment(params: {
     },
   });
 
+  const staffResources = await loadPortalStaffResources(tenantId);
   const padMs =
-    (service.buffer_before_min + service.buffer_after_min + 1) * 60_000;
+    (service.buffer_before_min + service.buffer_after_min + 1) * 60_000 +
+    portalConsecutivePadMs(staffResources);
   const rangeStart = new Date(params.startAt.getTime() - padMs);
   const rangeEnd = new Date(endAt.getTime() + padMs);
   const ids = resources.map((r) => n(r.id));
+  const constraintUserIds = portalConstraintUserIds(
+    resources.map(mapPortalStaffResource)
+  );
+  const appointmentResourceIds = portalConstraintResourceIds(
+    staffResources,
+    ids,
+    constraintUserIds
+  );
   const [blackouts, appointments] = await Promise.all([
     prisma.booking_blackouts.findMany({
       where: {
@@ -245,13 +282,12 @@ export async function createPortalAppointment(params: {
         end_at: { gt: rangeStart },
       },
     }),
-    prisma.booking_appointments.findMany({
-      where: {
-        tenant_id: BigInt(tenantId),
-        resource_id: { in: ids.map((id) => BigInt(id)) },
-        start_at: { lt: rangeEnd },
-        end_at: { gt: rangeStart },
-      },
+    loadPortalConstraintAppointments({
+      tenantId,
+      resourceIds: appointmentResourceIds,
+      userIds: constraintUserIds,
+      from: rangeStart,
+      to: rangeEnd,
     }),
   ]);
 
@@ -263,17 +299,20 @@ export async function createPortalAppointment(params: {
     end_at: b.end_at,
     reason: b.reason,
   }));
-  const mappedAppts = appointments.map((a) => ({
-    id: n(a.id),
-    resource_id: n(a.resource_id),
-    status: a.status as (typeof BOOKING_OCCUPYING_STATUSES)[number],
-    start_at: a.start_at,
-    end_at: a.end_at,
-    hold_expires_at: a.hold_expires_at,
-  }));
+  const mappedAppts = mapPortalConstraintAppointments(appointments);
 
   let chosen: number | null = null;
+  let chosenUserId: number | null = null;
   for (const resource of resources) {
+    const mappedResource = mapPortalStaffResource(resource);
+    const googleBlackouts = await listGoogleBusyBlackoutsForResource({
+      tenantId,
+      resourceId: n(resource.id),
+      resourceUserId: resource.user_id == null ? null : n(resource.user_id),
+      timezone: resource.timezone,
+      from: rangeStart,
+      to: rangeEnd,
+    });
     const check = assertSlotFree({
       startAt: params.startAt,
       endAt,
@@ -281,11 +320,14 @@ export async function createPortalAppointment(params: {
       bufferAfterMin: service.buffer_after_min,
       capacity: service.capacity,
       resourceId: n(resource.id),
-      blackouts: mappedBlackouts,
+      assignedUserId: mappedResource.user_id,
+      blackouts: [...mappedBlackouts, ...googleBlackouts],
       appointments: mappedAppts,
+      consecutiveLimit: portalConsecutiveLimit(mappedResource, staffResources),
     });
     if (check.ok) {
       chosen = n(resource.id);
+      chosenUserId = mappedResource.user_id;
       break;
     }
   }
@@ -320,6 +362,7 @@ export async function createPortalAppointment(params: {
       tenant_id: BigInt(tenantId),
       service_id: BigInt(params.serviceId),
       resource_id: BigInt(chosen),
+      assigned_user_id: chosenUserId == null ? null : BigInt(chosenUserId),
       status: 'confirmed',
       start_at: params.startAt,
       end_at: endAt,
