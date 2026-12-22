@@ -52,7 +52,6 @@ model categories {
 model customers {
   id                               BigInt              @id @default(autoincrement())
   tenant_id                        BigInt
-  legacy_mongo_id                  String?             @unique(map: "customers_legacy_mongo_id_unique") @db.VarChar(24)
   customer_name                    String              @db.VarChar(255)
   tier_id                          BigInt?
   sales_rep_id                     BigInt?
@@ -95,7 +94,6 @@ model customer_contacts {
   id                          BigInt     @id @default(autoincrement())
   customer_id                 BigInt
   tenant_id                   BigInt
-  legacy_mongo_id             String?    @unique(map: "customer_contacts_legacy_mongo_id_unique") @db.VarChar(24)
   first_name                  String     @db.VarChar(255)
   last_name                   String     @db.VarChar(255)
   email                       String?    @db.VarChar(255)
@@ -116,6 +114,8 @@ model customer_contacts {
   updated_at                  DateTime?  @default(now()) @db.Timestamptz(6)
   customers                   customers  @relation(fields: [customer_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   estimates                   estimates[]
+  estimate_history            estimate_history[]
+  document_acceptances        document_acceptances[]
   feedback                    feedback[]
   booking_appointments        booking_appointments[]
   membership_enrollments      membership_enrollments[]
@@ -137,7 +137,6 @@ model customer_contacts {
 model customer_locations {
   id              BigInt     @id @default(autoincrement())
   customer_id     BigInt
-  legacy_mongo_id String?    @unique(map: "customer_locations_legacy_mongo_id_unique") @db.VarChar(24)
   street          String     @db.VarChar(255)
   city            String     @db.VarChar(100)
   state           String     @db.VarChar(50)
@@ -156,7 +155,6 @@ model customer_locations {
 model customer_documents {
   id              BigInt     @id @default(autoincrement())
   customer_id     BigInt
-  legacy_mongo_id String?    @unique(map: "customer_documents_legacy_mongo_id_unique") @db.VarChar(24)
   document_type   String     @db.VarChar(100)
   s3_key          String
   s3_url          String
@@ -175,7 +173,6 @@ model customer_documents {
 model customer_billing_addresses {
   id              BigInt     @id @default(autoincrement())
   customer_id     BigInt
-  legacy_mongo_id String?    @unique(map: "customer_billing_addresses_legacy_mongo_id_unique") @db.VarChar(24)
   street          String     @db.VarChar(255)
   city            String     @db.VarChar(100)
   state           String     @db.VarChar(50)
@@ -275,7 +272,7 @@ model estimate_history {
   action                 String    @db.VarChar(100)
   changes                Json      @default("[]")
   user_id                BigInt?
-  customer_contact_id     String?   @db.VarChar(24)
+  customer_contact_id     BigInt?
   timestamp              DateTime? @default(now()) @db.Timestamptz(6)
   is_active              Boolean?  @default(true)
   created_at             DateTime? @default(now()) @db.Timestamptz(6)
@@ -283,27 +280,19 @@ model estimate_history {
   estimates              estimates @relation(fields: [estimate_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   tenants                tenants   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   users                  users?    @relation("EstimateHistoryModifiedByUser", fields: [user_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  customer_contacts      customer_contacts? @relation(fields: [customer_contact_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([action], map: "idx_estimate_history_action")
   @@index([estimate_id], map: "idx_estimate_history_estimate_id")
   @@index([is_active], map: "idx_estimate_history_is_active")
   @@index([user_id], map: "idx_estimate_history_user_id")
+  @@index([customer_contact_id], map: "idx_estimate_history_customer_contact_id")
   @@index([tenant_id, estimate_id, is_active], map: "idx_estimate_history_tenant_estimate_active")
   @@index([tenant_id], map: "idx_estimate_history_tenant_id")
   @@index([tenant_id, timestamp(sort: Desc)], map: "idx_estimate_history_tenant_timestamp")
   @@index([timestamp(sort: Desc)], map: "idx_estimate_history_timestamp")
 }
 
-model estimate_id_mapping {
-  old_mongodb_id  String    @id @db.VarChar(24)
-  new_estimate_id BigInt
-  migration_batch String?   @db.VarChar(50)
-  migrated_at     DateTime? @default(now()) @db.Timestamptz(6)
-  estimates       estimates @relation(fields: [new_estimate_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-
-  @@index([migration_batch], map: "idx_estimate_mapping_batch")
-  @@index([new_estimate_id], map: "idx_estimate_mapping_new_id")
-}
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
@@ -346,9 +335,7 @@ model estimates {
   document_number             String                    @db.VarChar(40)
   customer_id                 BigInt?
   customer_contact_id         BigInt?
-  customer_id_mongo            String?                   @db.VarChar(24)
-  contact_id_mongo            String?                   @db.VarChar(24)
-  assigned_estimator_id       String?                   @db.VarChar(24)
+  assigned_estimator_id       BigInt?
   submitted_by_user_id        BigInt?
   status                      String                    @default("draft") @db.VarChar(50)
   allocation_status           String?                   @db.VarChar(50)
@@ -377,7 +364,6 @@ model estimates {
   last_modified_at            DateTime?                 @db.Timestamptz(6)
   allocation_id               BigInt?
   estimate_history            estimate_history[]
-  estimate_id_mapping         estimate_id_mapping[]
   estimate_items              estimate_items[]
   estimate_documents          estimate_documents[]
   document_acceptances        document_acceptances[]
@@ -385,13 +371,15 @@ model estimates {
   customer_contacts           customer_contacts?        @relation(fields: [customer_contact_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
   tenants                     tenants                   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   submitted_by_user           users?                    @relation("SubmittedByEstimates", fields: [submitted_by_user_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  assigned_estimator          users?                    @relation("EstimateAssignedEstimator", fields: [assigned_estimator_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
   product_cut_list            product_cut_list[]
   manufacturing_products      manufacturing_products[]
+  qr_code_scans               qr_code_scans[]
 
   @@index([customer_contact_id], map: "idx_estimates_customer_contact_id")
   @@index([customer_id], map: "idx_estimates_customer_id")
-  @@index([customer_id_mongo], map: "idx_estimates_customer_id_mongo")
   @@index([submitted_by_user_id], map: "idx_estimates_submitted_by_user_id")
+  @@index([assigned_estimator_id], map: "idx_estimates_assigned_estimator_id")
   @@index([created_at(sort: Desc)], map: "idx_estimates_created_at")
   @@index([is_sales_order], map: "idx_estimates_is_sales_order")
   @@index([status], map: "idx_estimates_status")
@@ -448,16 +436,18 @@ model document_acceptances {
   signature_name       String?   @db.VarChar(255)
   signature_role       String?   @db.VarChar(255)
   signed_at            DateTime? @db.Timestamptz(6)
-  signed_by_contact_id String?   @db.VarChar(24)
+  signed_by_contact_id BigInt?
   created_at           DateTime? @default(now()) @db.Timestamptz(6)
   updated_at           DateTime? @default(now()) @db.Timestamptz(6)
   estimates            estimates @relation(fields: [estimate_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   tenants              tenants   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  customer_contacts    customer_contacts? @relation(fields: [signed_by_contact_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([tenant_id, estimate_id, status], map: "idx_document_acceptances_tenant_estimate_status")
   @@index([tenant_id, sales_order_id], map: "idx_document_acceptances_tenant_sales_order")
   @@index([estimate_id], map: "idx_document_acceptances_estimate_id")
   @@index([tenant_id], map: "idx_document_acceptances_tenant_id")
+  @@index([signed_by_contact_id], map: "idx_document_acceptances_signed_by_contact_id")
 }
 
 /// Fabrication: central component type registry (code, context, form_key, cad_component_type, takeoff_key, group_detail_id). Seed in create-fabrication-tables.sql.
@@ -833,7 +823,6 @@ model manufacturing_products {
   tenant_id                     BigInt
   estimate_id                   BigInt
   instance_id                   String    @db.VarChar(255)
-  legacy_mongo_id               String?   @unique(map: "manufacturing_products_legacy_mongo_id_unique") @db.VarChar(24)
   form_number                   Int?
   product_id                    String    @db.VarChar(255)
   product_name                  String    @db.VarChar(500)
@@ -844,13 +833,13 @@ model manufacturing_products {
   qr_code_url                   String?   @db.Text
   qr_code_generated             Boolean   @default(false)
   qr_code_generated_at          DateTime? @db.Timestamptz(6)
-  qr_code_generated_by          String?   @db.VarChar(255)
+  qr_code_generated_by          BigInt?
   qr_code_scans                 Int       @default(0)
   last_qr_code_scan             DateTime? @db.Timestamptz(6)
   production_qr_code_url        String?   @db.Text
   production_qr_code_generated  Boolean   @default(false)
   production_qr_code_generated_at DateTime? @db.Timestamptz(6)
-  production_qr_code_generated_by String? @db.VarChar(255)
+  production_qr_code_generated_by BigInt?
   is_active                     Boolean?  @default(true)
   deactivated_at                DateTime? @db.Timestamptz(6)
   deactivated_by                String?   @db.VarChar(255)
@@ -873,7 +862,7 @@ model qr_code_scans {
   id               BigInt    @id @default(autoincrement())
   tenant_id        BigInt
   qr_code_id       String    @db.VarChar(512)
-  estimate_id      String    @db.VarChar(255)
+  estimate_id      BigInt
   product_id       String    @db.VarChar(255)
   scanned_at       DateTime  @default(now()) @db.Timestamptz(6)
   ip_address       String?   @db.VarChar(255)
@@ -891,6 +880,7 @@ model qr_code_scans {
   updated_at       DateTime? @default(now()) @db.Timestamptz(6)
   tenants          tenants   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   users            users?    @relation(fields: [user_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  estimates        estimates @relation(fields: [estimate_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@index([tenant_id], map: "idx_qr_code_scans_tenant_id")
   @@index([qr_code_id, scanned_at(sort: Desc)], map: "idx_qr_code_scans_qr_code_id_scanned_at")
@@ -1042,7 +1032,7 @@ model tenant_email_settings {
   from_name      String?  @db.VarChar(255)
   reply_to_email String?  @db.VarChar(255)
   brand_name     String?  @db.VarChar(255)
-  updated_by     String?  @db.VarChar(255)
+  updated_by     BigInt?
   created_at     DateTime @default(now()) @db.Timestamptz(6)
   updated_at     DateTime @default(now()) @db.Timestamptz(6)
   tenants        tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -1129,6 +1119,7 @@ model users {
   tenants                   tenants    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   user_roles                user_roles @relation(fields: [user_role_id], references: [id], onUpdate: NoAction)
   estimates_submitted_by    estimates[]       @relation("SubmittedByEstimates")
+  estimates_assigned_estimator estimates[]    @relation("EstimateAssignedEstimator")
   estimate_history_modified estimate_history[] @relation("EstimateHistoryModifiedByUser")
   estimate_documents_created estimate_documents[] @relation("EstimateDocumentsCreatedBy")
   estimate_documents_updated estimate_documents[] @relation("EstimateDocumentsUpdatedBy")

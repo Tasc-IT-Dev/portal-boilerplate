@@ -8,7 +8,6 @@ import {
 } from '@/lib/portalContactLockout';
 import { prisma } from '@/lib/database/prisma';
 import { getRequiredTenantId } from '@/lib/config/serverEnv';
-import { validateObjectId } from '@/lib/querySecurity';
 import { isPortalModuleEnabled, MODULE_PORTAL_KEY } from '@tasc-dev/portal-shared';
 
 declare module "next-auth" {
@@ -94,8 +93,14 @@ export const authOptions: NextAuthOptions = {
               email: { equals: emailTrim, mode: 'insensitive' },
               has_portal_access: true,
             },
-            include: {
-              customers: { select: { legacy_mongo_id: true } },
+            select: {
+              id: true,
+              customer_id: true,
+              first_name: true,
+              last_name: true,
+              email: true,
+              position: true,
+              password_hash: true,
             },
           });
 
@@ -132,25 +137,15 @@ export const authOptions: NextAuthOptions = {
 
           await resetFailedAttemptsPg(tenantId, pgContact.id);
 
-          const legacyContactId = pgContact.legacy_mongo_id?.trim();
-          const mongoIdForSession =
-            legacyContactId && validateObjectId(legacyContactId)
-              ? legacyContactId
-              : undefined;
-
-          const companyLegacy = pgContact.customers?.legacy_mongo_id?.trim();
-          const companyIdStr = companyLegacy || String(pgContact.customer_id);
-
           console.log('Authentication successful for:', emailTrim);
 
           return {
             id: String(pgContact.id),
-            mongoContactId: mongoIdForSession,
             firstName: pgContact.first_name,
             lastName: pgContact.last_name,
             email: pgContact.email ?? emailTrim,
             position: pgContact.position ?? '',
-            customerId: companyIdStr,
+            customerId: String(pgContact.customer_id),
           };
         } catch (error) {
           console.error('Authentication error:', error);
@@ -171,7 +166,7 @@ export const authOptions: NextAuthOptions = {
     async jwt({ token, user, trigger }) {
       if (user) {
         token.id = user.id;
-        token.mongoContactId = user.mongoContactId;
+        token.mongoContactId = undefined;
         token.firstName = user.firstName;
         token.lastName = user.lastName;
         token.email = user.email;
@@ -196,7 +191,7 @@ export const authOptions: NextAuthOptions = {
                 first_name: true,
                 last_name: true,
                 position: true,
-                customers: { select: { legacy_mongo_id: true } },
+                customer_id: true,
               },
             });
             if (pgRow) {
@@ -204,10 +199,8 @@ export const authOptions: NextAuthOptions = {
               token.firstName = pgRow.first_name;
               token.lastName = pgRow.last_name;
               token.position = pgRow.position;
-              const legacyCompanyId = pgRow.customers.legacy_mongo_id;
-              if (legacyCompanyId) {
-                token.customerId = legacyCompanyId;
-              }
+              token.customerId = String(pgRow.customer_id);
+              token.mongoContactId = undefined;
             }
           }
         } catch (error) {
