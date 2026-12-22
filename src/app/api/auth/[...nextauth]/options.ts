@@ -15,8 +15,6 @@ declare module "next-auth" {
     user: {
       /** Postgres `customer_contacts.id` (stringified) */
       id: string;
-      /** Legacy Mongo contact ObjectId when present on the row */
-      mongoContactId?: string;
       firstName: string;
       lastName: string;
       email: string;
@@ -27,7 +25,6 @@ declare module "next-auth" {
 
   interface User {
     id: string;
-    mongoContactId?: string;
     firstName: string;
     lastName: string;
     email: string;
@@ -38,7 +35,6 @@ declare module "next-auth" {
 
 declare module "next-auth/jwt" {
   interface JWT {
-    mongoContactId?: string;
     customerId?: string;
   }
 }
@@ -166,7 +162,6 @@ export const authOptions: NextAuthOptions = {
     async jwt({ token, user, trigger }) {
       if (user) {
         token.id = user.id;
-        token.mongoContactId = undefined;
         token.firstName = user.firstName;
         token.lastName = user.lastName;
         token.email = user.email;
@@ -200,7 +195,6 @@ export const authOptions: NextAuthOptions = {
               token.lastName = pgRow.last_name;
               token.position = pgRow.position;
               token.customerId = String(pgRow.customer_id);
-              token.mongoContactId = undefined;
             }
           }
         } catch (error) {
@@ -213,7 +207,6 @@ export const authOptions: NextAuthOptions = {
     async session({ session, token }) {
       if (session.user) {
         session.user.id = token.id as string;
-        session.user.mongoContactId = token.mongoContactId as string | undefined;
         session.user.firstName = token.firstName as string;
         session.user.lastName = token.lastName as string;
         session.user.email = token.email as string;
