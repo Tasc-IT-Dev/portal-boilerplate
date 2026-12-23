@@ -673,7 +673,7 @@ model items {
   description       String?
   slug              String             @db.VarChar(255)
   product_type      String             @db.VarChar(50)
-  category_ids      String[]           @db.VarChar(255)
+  category_ids      BigInt[]           @default([])
   pdf_ref           String?
   frame_system      String?            @db.VarChar(100)
   sold_by_lineal_foot Boolean?         @default(false)
@@ -783,7 +783,7 @@ model product_cut_list {
   tenant_id               BigInt
   estimate_id             BigInt
   instance_id             String                    @db.VarChar(255)
-  system_group_id         String                    @db.VarChar(255)
+  system_group_id         BigInt?
   system_name             String                    @db.VarChar(255)
   frame_parts             Json                      @default("{}")
   door_parts              Json?
