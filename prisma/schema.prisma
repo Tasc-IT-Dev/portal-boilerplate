@@ -205,7 +205,7 @@ model door_frame_group_components {
   @@index([item_id], map: "idx_door_frame_group_components_item_id")
 }
 
-/// Fabrication: door frame groups (bifold/sliding frame). No mongo_id; description/is_active in metadata if needed.
+/// Fabrication: door frame groups (bifold/sliding frame). description/is_active in metadata if needed.
 model door_frame_groups {
   id          BigInt    @id @default(autoincrement())
   tenant_id   BigInt?
@@ -245,7 +245,7 @@ model door_system_group_components {
   @@index([item_id], map: "idx_door_system_group_components_item_id")
 }
 
-/// Fabrication: door system groups (door leaf components). No mongo_id; description/is_active in metadata if needed.
+/// Fabrication: door system groups (door leaf components). description/is_active in metadata if needed.
 model door_system_groups {
   id          BigInt    @id @default(autoincrement())
   tenant_id   BigInt?
@@ -631,7 +631,6 @@ model item_variants {
   special_offer                 Boolean?  @default(false)
   special_offer_description     String?
   show_online                   Boolean?  @default(false)
-  tax_group_id                  String?   @db.VarChar(255)
   qbo_sync_status               String?  @default("pending") @db.VarChar(50)
   qbo_synced_at                 DateTime? @db.Timestamptz(6)
   qbo_item_id                   String?   @db.VarChar(255)
@@ -816,7 +815,7 @@ model product_cut_list {
   @@index([tenant_id, is_sales_order], map: "idx_product_cut_list_tenant_sales_order")
 }
 
-/// Manufacturing estimate line products (migrated from Mongo SimpleEstimateProduct).
+/// Manufacturing estimate line products.
 /// Form config lives in `details` jsonb (FabricationFormData + glassPanelSizes); pack money in `pricing`.
 model manufacturing_products {
   id                            BigInt    @id @default(autoincrement())
@@ -857,7 +856,7 @@ model manufacturing_products {
   @@index([created_at(sort: Desc)], map: "idx_manufacturing_products_created_at")
 }
 
-/// QR code scan events for analytics. estimate_id/product_id are opaque strings (PG or Mongo ids).
+/// QR code scan events for analytics. estimate_id/product_id are opaque strings.
 model qr_code_scans {
   id               BigInt    @id @default(autoincrement())
   tenant_id        BigInt
@@ -890,7 +889,7 @@ model qr_code_scans {
   @@index([user_id], map: "idx_qr_code_scans_user_id")
 }
 
-/// Fabrication: system groups (storefront frame systems). No mongo_id; use system_name + tenant for idempotency.
+/// Fabrication: system groups (storefront frame systems). Use system_name + tenant for idempotency.
 model system_groups {
   id                BigInt                          @id @default(autoincrement())
   tenant_id         BigInt?
@@ -1048,7 +1047,7 @@ model tenant_document_sequences {
   @@id([tenant_id, kind])
 }
 
-/// Customer pricing tiers (discounts). Tenant-scoped; replaces Mongo Tier.
+/// Customer pricing tiers (discounts). Tenant-scoped.
 model tiers {
   id                 BigInt     @id @default(autoincrement())
   tenant_id          BigInt
