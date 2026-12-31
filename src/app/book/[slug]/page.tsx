@@ -10,6 +10,7 @@ type Service = {
   description: string | null;
   duration_minutes: number;
 };
+type Location = { id: number; name: string; label: string };
 type Slot = { start_at: string; end_at: string; resource_id: number };
 
 export default function PublicBookPage() {
@@ -17,6 +18,8 @@ export default function PublicBookPage() {
   const slug = String(params.slug || '');
   const [title, setTitle] = useState('');
   const [services, setServices] = useState<Service[]>([]);
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [bookingLocationId, setBookingLocationId] = useState<number | ''>('');
   const [serviceId, setServiceId] = useState<number | ''>('');
   const [slots, setSlots] = useState<Slot[]>([]);
   const [selected, setSelected] = useState<Slot | null>(null);
@@ -33,6 +36,7 @@ export default function PublicBookPage() {
     if (!res.ok) throw new Error(data.error || 'Failed to load');
     setTitle(data.page?.title || slug);
     setServices(data.services ?? []);
+    setLocations(data.locations ?? []);
     if (data.services?.[0]) setServiceId(data.services[0].id);
   }, [slug]);
 
@@ -72,6 +76,8 @@ export default function PublicBookPage() {
         guest_name: guestName,
         guest_email: guestEmail,
         guest_phone: guestPhone || undefined,
+        booking_location_id:
+          bookingLocationId !== '' ? bookingLocationId : undefined,
       }),
     });
     const data = await res.json();
@@ -140,6 +146,25 @@ export default function PublicBookPage() {
         </div>
       </div>
       <form onSubmit={onBook} className="space-y-3">
+        {locations.length ? (
+          <label className="block space-y-1">
+            <span className="text-sm text-gray-300">Location (optional)</span>
+            <select
+              className="w-full rounded border border-gray-700 bg-gray-900 px-3 py-2 text-white"
+              value={bookingLocationId}
+              onChange={(e) =>
+                setBookingLocationId(e.target.value ? Number(e.target.value) : '')
+              }
+            >
+              <option value="">No preference</option>
+              {locations.map((loc) => (
+                <option key={loc.id} value={loc.id}>
+                  {loc.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <input
           required
           placeholder="Your name"

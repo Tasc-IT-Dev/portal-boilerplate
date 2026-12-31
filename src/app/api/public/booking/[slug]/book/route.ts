@@ -30,6 +30,10 @@ export async function POST(
       guestEmail,
       guestPhone: typeof body.guest_phone === 'string' ? body.guest_phone : undefined,
       notes: typeof body.notes === 'string' ? body.notes : undefined,
+      bookingLocationId:
+        body.booking_location_id != null && body.booking_location_id !== ''
+          ? Number(body.booking_location_id)
+          : undefined,
     });
     return NextResponse.json({ appointment }, { status: 201 });
   } catch (error) {

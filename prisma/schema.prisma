@@ -109,6 +109,8 @@ model customer_contacts {
   last_failed_login_attempt   DateTime?  @db.Timestamptz(6)
   has_portal_access           Boolean?   @default(false)
   can_purchase                Boolean?   @default(false)
+  can_book_online             Boolean?   @default(false)
+  can_book_at_customer_locations Boolean? @default(false)
   is_active                   Boolean?   @default(true)
   created_at                  DateTime?  @default(now()) @db.Timestamptz(6)
   updated_at                  DateTime?  @default(now()) @db.Timestamptz(6)
@@ -146,6 +148,7 @@ model customer_locations {
   created_at      DateTime?  @default(now()) @db.Timestamptz(6)
   updated_at      DateTime?  @default(now()) @db.Timestamptz(6)
   customers       customers  @relation(fields: [customer_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  booking_appointments booking_appointments[]
 
   @@index([customer_id, is_primary], map: "idx_customer_locations_customer_primary")
   @@index([customer_id], map: "idx_customer_locations_customer")
@@ -983,6 +986,7 @@ model tenants {
   booking_blackouts        booking_blackouts[]
   booking_pages            booking_pages[]
   booking_page_services    booking_page_services[]
+  booking_locations        booking_locations[]
   booking_appointments     booking_appointments[]
   user_google_calendar_connections user_google_calendar_connections[]
   booking_appointment_google_events booking_appointment_google_events[]
@@ -1271,6 +1275,26 @@ model booking_page_services {
   @@index([service_id], map: "idx_booking_page_services_service")
 }
 
+model booking_locations {
+  id          BigInt   @id @default(autoincrement())
+  tenant_id   BigInt
+  name        String   @db.VarChar(255)
+  street      String?  @db.VarChar(255)
+  city        String?  @db.VarChar(100)
+  state       String?  @db.VarChar(50)
+  zip_code    String?  @db.VarChar(20)
+  country     String?  @default("USA") @db.VarChar(100)
+  is_active   Boolean  @default(true)
+  sort_order  Int      @default(0)
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @db.Timestamptz(6)
+  tenants     tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  appointments booking_appointments[]
+
+  @@index([tenant_id, is_active, sort_order], map: "idx_booking_locations_tenant_active_sort")
+  @@index([tenant_id], map: "idx_booking_locations_tenant_id")
+}
+
 model booking_appointments {
   id                 BigInt   @id @default(autoincrement())
   tenant_id          BigInt
@@ -1283,6 +1307,8 @@ model booking_appointments {
   end_at             DateTime @db.Timestamptz(6)
   customer_id        BigInt?
   contact_id         BigInt?
+  booking_location_id BigInt?
+  customer_location_id BigInt?
   guest_name         String?  @db.VarChar(255)
   guest_email        String?  @db.VarChar(255)
   guest_phone        String?  @db.VarChar(50)
@@ -1299,10 +1325,14 @@ model booking_appointments {
   pages              booking_pages? @relation(fields: [page_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
   customers          customers? @relation(fields: [customer_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
   contacts           customer_contacts? @relation(fields: [contact_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  booking_locations  booking_locations? @relation(fields: [booking_location_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  customer_locations customer_locations? @relation(fields: [customer_location_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
   membership_booking_redemption membership_booking_redemptions?
   google_calendar_events booking_appointment_google_events[]
 
   @@index([tenant_id, resource_id, start_at, end_at], map: "idx_booking_appointments_resource_range")
+  @@index([booking_location_id], map: "idx_booking_appointments_booking_location")
+  @@index([customer_location_id], map: "idx_booking_appointments_customer_location")
   @@index([tenant_id, status, start_at], map: "idx_booking_appointments_tenant_status_start")
   @@index([tenant_id, customer_id], map: "idx_booking_appointments_customer")
   @@index([tenant_id, contact_id], map: "idx_booking_appointments_contact")

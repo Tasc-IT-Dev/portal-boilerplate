@@ -10,6 +10,7 @@ type Appointment = {
   guest_name: string | null;
   service_name: string;
   resource_name: string;
+  location_label?: string | null;
 };
 
 export default function ManageBookingPage() {
@@ -64,6 +65,12 @@ export default function ManageBookingPage() {
           <p>
             <span className="text-gray-500">With:</span> {appointment.resource_name}
           </p>
+          {appointment.location_label ? (
+            <p>
+              <span className="text-gray-500">Location:</span>{' '}
+              {appointment.location_label}
+            </p>
+          ) : null}
           {appointment.status !== 'cancelled' ? (
             <button
               type="button"
