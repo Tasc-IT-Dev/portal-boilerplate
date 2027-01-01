@@ -65,6 +65,10 @@ export async function getPublicPageBySlug(slug: string) {
     },
     orderBy: [{ sort_order: 'asc' }, { id: 'asc' }],
   });
+  const locations = await prisma.booking_locations.findMany({
+    where: { tenant_id: BigInt(tenantId), is_active: true },
+    orderBy: [{ sort_order: 'asc' }, { id: 'asc' }],
+  });
   return {
     page: {
       slug: page.slug,
@@ -79,6 +83,13 @@ export async function getPublicPageBySlug(slug: string) {
       description: s.description,
       duration_minutes: s.duration_minutes,
     })),
+    locations: locations.map((loc) => {
+      const parts = [loc.street, loc.city, loc.state, loc.zip_code].filter(Boolean);
+      const label = parts.length
+        ? `${loc.name} — ${parts.join(', ')}`
+        : loc.name;
+      return { id: n(loc.id), name: loc.name, label };
+    }),
   };
 }
 
@@ -108,6 +119,7 @@ export async function createPublicAppointment(params: {
   guestEmail: string;
   guestPhone?: string;
   notes?: string;
+  bookingLocationId?: number | null;
 }) {
   const tenantId = getRequiredTenantId();
   const pageData = await getPublicPageBySlug(params.slug);
@@ -226,6 +238,22 @@ export async function createPublicAppointment(params: {
     });
   }
 
+  let bookingLocationId: bigint | null = null;
+  if (params.bookingLocationId != null && params.bookingLocationId > 0) {
+    const loc = await prisma.booking_locations.findFirst({
+      where: {
+        tenant_id: BigInt(tenantId),
+        id: BigInt(params.bookingLocationId),
+        is_active: true,
+      },
+      select: { id: true },
+    });
+    if (!loc) {
+      throw Object.assign(new Error('Booking location not found'), { status: 400 });
+    }
+    bookingLocationId = loc.id;
+  }
+
   const created = await prisma.booking_appointments.create({
     data: {
       tenant_id: BigInt(tenantId),
@@ -233,6 +261,7 @@ export async function createPublicAppointment(params: {
       resource_id: BigInt(chosen),
       assigned_user_id: chosenUserId == null ? null : BigInt(chosenUserId),
       page_id: page.id,
+      booking_location_id: bookingLocationId,
       status: 'confirmed',
       start_at: params.startAt,
       end_at: endAt,
@@ -246,9 +275,24 @@ export async function createPublicAppointment(params: {
     include: {
       services: { select: { name: true } },
       resources: { select: { name: true } },
+      booking_locations: {
+        select: {
+          name: true,
+          street: true,
+          city: true,
+          state: true,
+          zip_code: true,
+        },
+      },
     },
   });
 
+  const bl = created.booking_locations;
+  const location_label = bl
+    ? [bl.street, bl.city, bl.state, bl.zip_code].filter(Boolean).length
+      ? `${bl.name} — ${[bl.street, bl.city, bl.state, bl.zip_code].filter(Boolean).join(', ')}`
+      : bl.name
+    : null;
   return {
     id: n(created.id),
     status: created.status,
@@ -257,6 +301,7 @@ export async function createPublicAppointment(params: {
     service_name: created.services.name,
     resource_name: created.resources.name,
     manage_token: created.manage_token,
+    location_label,
   };
 }
 
@@ -270,9 +315,30 @@ export async function getAppointmentByManageToken(token: string) {
     include: {
       services: { select: { name: true } },
       resources: { select: { name: true } },
+      booking_locations: {
+        select: {
+          name: true,
+          street: true,
+          city: true,
+          state: true,
+          zip_code: true,
+        },
+      },
+      customer_locations: {
+        select: { street: true, city: true, state: true, zip_code: true },
+      },
     },
   });
   if (!a) throw Object.assign(new Error('Not found'), { status: 404 });
+  const location_label = a.booking_locations
+    ? (() => {
+        const bl = a.booking_locations!;
+        const parts = [bl.street, bl.city, bl.state, bl.zip_code].filter(Boolean);
+        return parts.length ? `${bl.name} — ${parts.join(', ')}` : bl.name;
+      })()
+    : a.customer_locations
+      ? `${a.customer_locations.street}, ${a.customer_locations.city}, ${a.customer_locations.state} ${a.customer_locations.zip_code}`
+      : null;
   return {
     id: n(a.id),
     status: a.status,
@@ -283,6 +349,7 @@ export async function getAppointmentByManageToken(token: string) {
     service_name: a.services.name,
     resource_name: a.resources.name,
     manage_token: a.manage_token,
+    location_label,
   };
 }
 

@@ -47,11 +47,26 @@ function manageToken(): string {
   return randomBytes(24).toString('hex');
 }
 
+async function loadPortalBookingContact(contactId: number) {
+  const tenantId = getRequiredTenantId();
+  return prisma.customer_contacts.findFirst({
+    where: {
+      tenant_id: BigInt(tenantId),
+      id: BigInt(contactId),
+      NOT: { is_active: false },
+    },
+    select: { can_book_online: true },
+  });
+}
+
 export async function listPortalBookingBootstrap(contactId: number) {
   const tenantId = getRequiredTenantId();
   if (!(await isBookingEnabled(tenantId))) {
     return { enabled: false as const, services: [], appointments: [] };
   }
+
+  const contact = await loadPortalBookingContact(contactId);
+  const can_book_online = Boolean(contact?.can_book_online);
 
   const [services, appointments] = await Promise.all([
     prisma.booking_services.findMany({
@@ -75,6 +90,7 @@ export async function listPortalBookingBootstrap(contactId: number) {
 
   return {
     enabled: true as const,
+    can_book_online,
     services: services.map((s) => ({
       id: n(s.id),
       name: s.name,
@@ -95,11 +111,21 @@ export async function listPortalBookingBootstrap(contactId: number) {
 }
 
 export async function listPortalSlots(params: {
+  contactId?: number;
   serviceId: number;
   from: Date;
   to: Date;
 }) {
   const tenantId = getRequiredTenantId();
+  if (params.contactId != null && params.contactId > 0) {
+    const contact = await loadPortalBookingContact(params.contactId);
+    if (!contact?.can_book_online) {
+      throw Object.assign(
+        new Error('Your account is not allowed to book online. Contact your provider.'),
+        { status: 403 }
+      );
+    }
+  }
   if (!(await isBookingEnabled(tenantId))) {
     throw Object.assign(new Error('Booking is not available'), { status: 403 });
   }
@@ -227,6 +253,14 @@ export async function createPortalAppointment(params: {
   const tenantId = getRequiredTenantId();
   if (!(await isBookingEnabled(tenantId))) {
     throw Object.assign(new Error('Booking is not available'), { status: 403 });
+  }
+
+  const contact = await loadPortalBookingContact(params.contactId);
+  if (!contact?.can_book_online) {
+    throw Object.assign(
+      new Error('Your account is not allowed to book online. Contact your provider.'),
+      { status: 403 }
+    );
   }
 
   const service = await prisma.booking_services.findFirst({

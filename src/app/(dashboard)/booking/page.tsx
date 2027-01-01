@@ -26,6 +26,7 @@ type Slot = { start_at: string; end_at: string; resource_id: number };
 export default function PortalBookingPage() {
   const { status } = useSession();
   const [enabled, setEnabled] = useState(true);
+  const [canBookOnline, setCanBookOnline] = useState(true);
   const [services, setServices] = useState<Service[]>([]);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [serviceId, setServiceId] = useState<number | ''>('');
@@ -40,6 +41,7 @@ export default function PortalBookingPage() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Failed to load');
     setEnabled(data.enabled !== false);
+    setCanBookOnline(data.can_book_online !== false);
     setServices(data.services ?? []);
     setAppointments(data.appointments ?? []);
     if (data.services?.[0] && !serviceId) setServiceId(data.services[0].id);
@@ -53,7 +55,7 @@ export default function PortalBookingPage() {
   }, [status, reload]);
 
   useEffect(() => {
-    if (!serviceId) return;
+    if (!serviceId || !canBookOnline) return;
     const from = new Date();
     const to = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
     const url = new URL('/api/booking/slots', window.location.origin);
@@ -68,7 +70,7 @@ export default function PortalBookingPage() {
         setSelected(null);
       })
       .catch((e) => setError(e instanceof Error ? e.message : 'Slots failed'));
-  }, [serviceId]);
+  }, [serviceId, canBookOnline]);
 
   if (status === 'loading' || loading) {
     return <div className="p-8 text-sm text-zinc-400">Loading…</div>;
@@ -103,7 +105,20 @@ export default function PortalBookingPage() {
         </p>
       ) : null}
 
-      <section className="space-y-3 rounded-lg border border-zinc-800 p-4">
+      {!canBookOnline ? (
+        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
+          Your contact is not set up for online booking. You can still view existing appointments
+          below; ask your provider to enable &ldquo;Can book online&rdquo; on your contact.
+        </p>
+      ) : null}
+
+      <section
+        className={
+          canBookOnline
+            ? 'space-y-3 rounded-lg border border-zinc-800 p-4'
+            : 'hidden'
+        }
+      >
         <label className="block text-sm text-zinc-300">
           Service
           <select

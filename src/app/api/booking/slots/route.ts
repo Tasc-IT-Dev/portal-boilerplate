@@ -4,8 +4,12 @@ import { withApiAuth } from '@/lib/apiAuth';
 import { NextResponse } from 'next/server';
 import { listPortalSlots } from '@/lib/booking/portalBookingService';
 
-export const GET = withApiAuth(async (request) => {
+export const GET = withApiAuth(async (request, _ctx, session) => {
   try {
+    const contactId = Number(session.user?.id);
+    if (!Number.isFinite(contactId) || contactId <= 0) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
     const url = new URL(request.url);
     const serviceId = Number(url.searchParams.get('service_id'));
     const from = url.searchParams.get('from');
@@ -14,6 +18,7 @@ export const GET = withApiAuth(async (request) => {
       return NextResponse.json({ error: 'Invalid query' }, { status: 400 });
     }
     const slots = await listPortalSlots({
+      contactId,
       serviceId,
       from: new Date(from),
       to: new Date(to),
